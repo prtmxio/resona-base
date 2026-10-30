@@ -14,6 +14,12 @@ _ASR_MODEL = os.environ.get("RESONA_ASR_PATH", "small")
 # again (set RESONA_ASR_LANGUAGE=auto to fall back to detection, or e.g. "hi").
 _ASR_LANGUAGE = os.environ.get("RESONA_ASR_LANGUAGE", "en")
 
+# initial_prompt biases decoding toward whatever text you put here — it's a
+# nudge on the decoder's priors, not grammar-constrained output, so a few
+# names/words the model tends to mis-hear (not full sentences) is the right
+# shape for it. Empty by default; set e.g. RESONA_ASR_INITIAL_PROMPT="Svati, Resona".
+_ASR_INITIAL_PROMPT = os.environ.get("RESONA_ASR_INITIAL_PROMPT", "")
+
 _asr: WhisperModel | None = None
 
 
@@ -40,6 +46,10 @@ def transcribe(audio: np.ndarray, sr: int) -> str:
     # our clips are short standalone turns, so cross-segment conditioning buys
     # nothing anyway.
     segments, _info = model.transcribe(
-        audio, language=language, vad_filter=True, condition_on_previous_text=False
+        audio,
+        language=language,
+        vad_filter=True,
+        condition_on_previous_text=False,
+        initial_prompt=_ASR_INITIAL_PROMPT or None,
     )
     return " ".join(segment.text.strip() for segment in segments).strip()
