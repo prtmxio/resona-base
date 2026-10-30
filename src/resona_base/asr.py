@@ -20,12 +20,14 @@ _asr: WhisperModel | None = None
 def _get_asr() -> WhisperModel:
     global _asr
     if _asr is None:
-        # int8: CTranslate2's fully int8 GPU path (weights and accumulation
-        # both int8, vs int8_float16's fp16 accumulation) — a bit faster,
-        # small extra accuracy cost. Worth it since distil-large-v3's full
-        # large-v3 encoder is heavier than small's; this only trims precision
-        # overhead, not the encoder's actual compute.
-        _asr = WhisperModel(_ASR_MODEL, device="cuda", compute_type="int8")
+        # CPU, not CUDA: ASR, the LLM, and the TTS backbone are all
+        # GPU-resident singletons once M4's harness is running, and together
+        # they overrun the RTX 2050's ~3.68GiB usable VRAM (confirmed via
+        # nvidia-smi — backbone context creation failed at ~3.6GiB used).
+        # Same constraint that already put NeuCodec on CPU in tts.py.
+        # int8 is CTranslate2's primary CPU quant path anyway, not just a
+        # GPU speed trick, so this costs little.
+        _asr = WhisperModel(_ASR_MODEL, device="cpu", compute_type="int8")
     return _asr
 
 
