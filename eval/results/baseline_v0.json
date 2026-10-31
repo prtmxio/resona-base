@@ -1,0 +1,122 @@
+{
+  "rows": [
+    {
+      "voice": "jo",
+      "text": "Hello, how are you today?",
+      "hypothesis": "Hello, how are you today?",
+      "sim": 0.6266778707504272,
+      "wer": 0.0,
+      "mos": 2.535039186477661
+    },
+    {
+      "voice": "jo",
+      "text": "What time does the train leave?",
+      "hypothesis": "What time does the train leave?",
+      "sim": 0.715882420539856,
+      "wer": 0.0,
+      "mos": 4.409664630889893
+    },
+    {
+      "voice": "jo",
+      "text": "I'll meet you at seven thirty tomorrow.",
+      "hypothesis": "I'll meet you at 7.30 tomorrow.",
+      "sim": 0.8014112710952759,
+      "wer": 0.2857142857142857,
+      "mos": 4.3192362785339355
+    },
+    {
+      "voice": "jo",
+      "text": "My friend Priya is coming over this weekend.",
+      "hypothesis": "My friend Priya is coming over this weekend.",
+      "sim": 0.855442464351654,
+      "wer": 0.0,
+      "mos": 4.431180000305176
+    },
+    {
+      "voice": "jo",
+      "text": "After finishing the report, she grabbed her coat, locked the door, and walked out into the cold evening air.",
+      "hypothesis": "After finishing around with voiceovers, after finishing the report, she grabbed her coat, locked out into the cold evening air.",
+      "sim": 0.8981103897094727,
+      "wer": 0.47368421052631576,
+      "mos": 4.239550590515137
+    },
+    {
+      "voice": "jo",
+      "text": "That's absolutely incredible, I can't believe it worked!",
+      "hypothesis": "That's absolutely incredible. I can't believe it worked.",
+      "sim": 0.838875412940979,
+      "wer": 0.0,
+      "mos": 3.281351327896118
+    },
+    {
+      "voice": "dave",
+      "text": "Hello, how are you today?",
+      "hypothesis": "Hello, how are you today?",
+      "sim": 0.775781512260437,
+      "wer": 0.0,
+      "mos": 4.127888202667236
+    },
+    {
+      "voice": "dave",
+      "text": "What time does the train leave?",
+      "hypothesis": "what time does the train leave?",
+      "sim": 0.7511038780212402,
+      "wer": 0.0,
+      "mos": 3.903379440307617
+    },
+    {
+      "voice": "dave",
+      "text": "I'll meet you at seven thirty tomorrow.",
+      "hypothesis": "I'll meet you at 7.30 tomorrow.",
+      "sim": 0.7399964928627014,
+      "wer": 0.2857142857142857,
+      "mos": 3.5449249744415283
+    },
+    {
+      "voice": "dave",
+      "text": "My friend Priya is coming over this weekend.",
+      "hypothesis": "My friend Priya is coming over this weekend.",
+      "sim": 0.7053267955780029,
+      "wer": 0.0,
+      "mos": 4.335467338562012
+    },
+    {
+      "voice": "dave",
+      "text": "After finishing the report, she grabbed her coat, locked the door, and walked out into the cold evening air.",
+      "hypothesis": "After finishing the report, she grabbed her coat, locked the door and walked out into the cold evening air.",
+      "sim": 0.7977672815322876,
+      "wer": 0.0,
+      "mos": 3.9087021350860596
+    },
+    {
+      "voice": "dave",
+      "text": "That's absolutely incredible, I can't believe it worked!",
+      "hypothesis": "That's absolutely incredible. I can't believe it worked.",
+      "sim": 0.8215541243553162,
+      "wer": 0.0,
+      "mos": 3.4115405082702637
+    }
+  ],
+  "per_voice": {
+    "jo": {
+      "n": 6,
+      "sim_mean": 0.7893999715646108,
+      "wer_mean": 0.12656641604010024,
+      "mos_mean": 3.86933700243632
+    },
+    "dave": {
+      "n": 6,
+      "sim_mean": 0.7652550141016642,
+      "wer_mean": 0.047619047619047616,
+      "mos_mean": 3.871983766555786
+    }
+  },
+  "overall": {
+    "n": 12,
+    "sim_mean": 0.7773274928331375,
+    "wer_mean": 0.08709273182957393,
+    "mos_mean": 3.870660384496053
+  },
+  "hi": "blocked - needs language param, revisit at M6",
+  "code_mixed": "blocked - needs language param, revisit at M6"
+}
