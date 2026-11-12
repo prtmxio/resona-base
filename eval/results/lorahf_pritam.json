@@ -1,0 +1,170 @@
+{
+  "backbone": "models/merged-hf",
+  "voices": [
+    "pritam"
+  ],
+  "rows": [
+    {
+      "voice": "pritam",
+      "category": "pure-EN",
+      "text": "Hello, how are you today?",
+      "hypothesis": "",
+      "sim": 0.5580641031265259,
+      "err": 1.0,
+      "mos": 1.2751314640045166,
+      "empty_draws": 0,
+      "human_hypothesis": "Hello, how are you today?",
+      "human_err": 0.0
+    },
+    {
+      "voice": "pritam",
+      "category": "pure-EN",
+      "text": "What time does the train leave?",
+      "hypothesis": "but then does the train leave.",
+      "sim": 0.636019766330719,
+      "err": 0.3333333333333333,
+      "mos": 3.272045612335205,
+      "empty_draws": 0,
+      "human_hypothesis": "Train leave.",
+      "human_err": 0.6666666666666666
+    },
+    {
+      "voice": "pritam",
+      "category": "pure-EN",
+      "text": "I'll meet you at seven thirty tomorrow.",
+      "hypothesis": "",
+      "sim": 0.46821483969688416,
+      "err": 1.0,
+      "mos": 1.4924226999282837,
+      "empty_draws": 0,
+      "human_hypothesis": "at 7.30 tomorrow.",
+      "human_err": 0.7142857142857143
+    },
+    {
+      "voice": "pritam",
+      "category": "pure-EN",
+      "text": "My friend Priya is coming over this weekend.",
+      "hypothesis": "My friend Pia is coming over this weekend.",
+      "sim": 0.7804980874061584,
+      "err": 0.125,
+      "mos": 2.0218021869659424,
+      "empty_draws": 0,
+      "human_hypothesis": "is coming over this weekend.",
+      "human_err": 0.375
+    },
+    {
+      "voice": "pritam",
+      "category": "pure-EN",
+      "text": "After finishing the report, she grabbed her coat, locked the door, and walked out into the cold evening air.",
+      "hypothesis": "I",
+      "sim": 0.599126935005188,
+      "err": 1.0,
+      "mos": 1.6461089849472046,
+      "empty_draws": 0,
+      "human_hypothesis": "She grabbed her coat, locked the door and walked out into the cold evening air.",
+      "human_err": 0.21052631578947367
+    },
+    {
+      "voice": "pritam",
+      "category": "pure-EN",
+      "text": "That's absolutely incredible, I can't believe it worked!",
+      "hypothesis": "",
+      "sim": 0.47080686688423157,
+      "err": 1.0,
+      "mos": 1.755409598350525,
+      "empty_draws": 0,
+      "human_hypothesis": "I can't believe it worked.",
+      "human_err": 0.375
+    },
+    {
+      "voice": "pritam",
+      "category": "code-mixed",
+      "text": "Kal office mein meeting hai, 6 bje se.",
+      "hypothesis": "",
+      "sim": 0.5982906818389893,
+      "err": 1.0,
+      "mos": 1.4085923433303833,
+      "empty_draws": 0,
+      "human_hypothesis": "You're getting a champagery.",
+      "human_err": 0.7037037037037037
+    },
+    {
+      "voice": "pritam",
+      "category": "code-mixed",
+      "text": "Main build abhi deploy krdunga, tension mat lo.",
+      "hypothesis": "9 build upy deploy crum pension mat low Deet Yay",
+      "sim": 0.7723917365074158,
+      "err": 0.5526315789473685,
+      "mos": 3.444399356842041,
+      "empty_draws": 0,
+      "human_hypothesis": "Deployed, tension, let's go.",
+      "human_err": 0.6052631578947368
+    },
+    {
+      "voice": "pritam",
+      "category": "code-mixed",
+      "text": "Yaar ye schema thoda change krna padega.",
+      "hypothesis": "",
+      "sim": 0.5096630454063416,
+      "err": 1.0,
+      "mos": 1.3424206972122192,
+      "empty_draws": 0,
+      "human_hypothesis": "I'm a little change to change change.",
+      "human_err": 0.6875
+    },
+    {
+      "voice": "pritam",
+      "category": "code-mixed",
+      "text": "Vendors se baat karke ASAP update deta hoon.",
+      "hypothesis": "Vendors to boarded to ASAP update data.",
+      "sim": 0.6263939738273621,
+      "err": 0.3939393939393939,
+      "mos": 3.533336877822876,
+      "empty_draws": 0,
+      "human_hypothesis": "and then I-sap update I-sap update",
+      "human_err": 0.6666666666666666
+    },
+    {
+      "voice": "pritam",
+      "category": "code-mixed",
+      "text": "Aaj ka plan kya hai, movie chalein ya ghar pe hi rehna hai?",
+      "hypothesis": "athar spay movie charling or kharpyh rena Thank you.",
+      "sim": 0.7001672983169556,
+      "err": 0.5909090909090909,
+      "mos": 2.641669750213623,
+      "empty_draws": 0,
+      "human_hypothesis": "Movie, shall, or home to stay, or home?",
+      "human_err": 0.7727272727272727
+    },
+    {
+      "voice": "pritam",
+      "category": "code-mixed",
+      "text": "Bas thoda sa kaam bacha hai, phir free hoon.",
+      "hypothesis": "Batch hey. BAS, thudsa, can't beech, then free-houn.",
+      "sim": 0.6591954231262207,
+      "err": 0.6774193548387096,
+      "mos": 3.124692916870117,
+      "empty_draws": 0,
+      "human_hypothesis": "Just a little time is left. Then free.",
+      "human_err": 0.7741935483870968
+    }
+  ],
+  "per_category": {
+    "pure-EN": {
+      "n": 6,
+      "sim_mean": 0.5854550997416178,
+      "err_mean": 0.7430555555555555,
+      "mos_mean": 1.9104867577552795,
+      "empty_draws": 0,
+      "human_err_mean": 0.3902464494569758
+    },
+    "code-mixed": {
+      "n": 6,
+      "sim_mean": 0.6443503598372141,
+      "err_mean": 0.7024832364390939,
+      "mos_mean": 2.5825186570485434,
+      "empty_draws": 0,
+      "human_err_mean": 0.7016757248965795
+    }
+  }
+}

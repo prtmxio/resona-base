@@ -1,0 +1,235 @@
+{
+  "backbone": "/home/xio/Desktop/ai_ws/resona/resona_base/models/neutts-air-Q4_0.gguf",
+  "rows": [
+    {
+      "voice": "jo",
+      "category": "pure-EN",
+      "text": "Hello, how are you today?",
+      "hypothesis": "Hello, how are you today?",
+      "sim": 0.7227118611335754,
+      "err": 0.0,
+      "mos": 3.772477626800537
+    },
+    {
+      "voice": "jo",
+      "category": "pure-EN",
+      "text": "What time does the train leave?",
+      "hypothesis": "What time does the train leave?",
+      "sim": 0.7795182466506958,
+      "err": 0.0,
+      "mos": 4.004823207855225
+    },
+    {
+      "voice": "jo",
+      "category": "pure-EN",
+      "text": "I'll meet you at seven thirty tomorrow.",
+      "hypothesis": "I'll meet you at 7.30 tomorrow.",
+      "sim": 0.7656168341636658,
+      "err": 0.2857142857142857,
+      "mos": 4.399990558624268
+    },
+    {
+      "voice": "jo",
+      "category": "pure-EN",
+      "text": "My friend Priya is coming over this weekend.",
+      "hypothesis": "My friend Priya is coming over this weekend.",
+      "sim": 0.861792802810669,
+      "err": 0.0,
+      "mos": 4.346900939941406
+    },
+    {
+      "voice": "jo",
+      "category": "pure-EN",
+      "text": "After finishing the report, she grabbed her coat, locked the door, and walked out into the cold evening air.",
+      "hypothesis": "After finishing the report, she grabbed her coat, locked the door, and walked out into the cold evening air.",
+      "sim": 0.8630425930023193,
+      "err": 0.0,
+      "mos": 4.300612449645996
+    },
+    {
+      "voice": "jo",
+      "category": "pure-EN",
+      "text": "That's absolutely incredible, I can't believe it worked!",
+      "hypothesis": "That's absolutely incredible. I can't believe it worked.",
+      "sim": 0.8538615703582764,
+      "err": 0.0,
+      "mos": 4.216437339782715
+    },
+    {
+      "voice": "jo",
+      "category": "code-mixed",
+      "text": "Kal office mein meeting hai, 6 bje se.",
+      "hypothesis": "Whole office man meeting here. Doo-ho-ho-ho-ho-bo-zee-sabuz-en.",
+      "sim": 0.7310417294502258,
+      "err": 0.9629629629629629,
+      "mos": 3.7404627799987793
+    },
+    {
+      "voice": "jo",
+      "category": "code-mixed",
+      "text": "Main build abhi deploy krdunga, tension mat lo.",
+      "hypothesis": "Neen build a build a bay deploy creating a tension mat low.",
+      "sim": 0.8340262174606323,
+      "err": 0.42105263157894735,
+      "mos": 3.647719621658325
+    },
+    {
+      "voice": "jo",
+      "category": "code-mixed",
+      "text": "Yaar ye schema thoda change krna padega.",
+      "hypothesis": "Yik, you schema, total, change Kino today.",
+      "sim": 0.8132101893424988,
+      "err": 0.4375,
+      "mos": 4.061768054962158
+    },
+    {
+      "voice": "jo",
+      "category": "code-mixed",
+      "text": "Vendors se baat karke ASAP update deta hoon.",
+      "hypothesis": "Vendor Sabat Kukho, ASAP, update Dihoun.",
+      "sim": 0.829540491104126,
+      "err": 0.2727272727272727,
+      "mos": 4.013940334320068
+    },
+    {
+      "voice": "jo",
+      "category": "code-mixed",
+      "text": "Aaj ka plan kya hai, movie chalein ya ghar pe hi rehna hai?",
+      "hypothesis": "Weewee to complain, ya, hey, movie edelaine, y'u-di-di-phi-ti-na, hey.",
+      "sim": 0.7889211177825928,
+      "err": 0.6590909090909091,
+      "mos": 4.240112781524658
+    },
+    {
+      "voice": "jo",
+      "category": "code-mixed",
+      "text": "Bas thoda sa kaam bacha hai, phir free hoon.",
+      "hypothesis": "Barsudu Mnadee-e-e-a-e-a-khan, Bupi He, Pa-Pit.",
+      "sim": 0.7905309200286865,
+      "err": 0.7419354838709677,
+      "mos": 3.8284194469451904
+    },
+    {
+      "voice": "dave",
+      "category": "pure-EN",
+      "text": "Hello, how are you today?",
+      "hypothesis": "Hello, how are you today?",
+      "sim": 0.6780526638031006,
+      "err": 0.0,
+      "mos": 3.201784372329712
+    },
+    {
+      "voice": "dave",
+      "category": "pure-EN",
+      "text": "What time does the train leave?",
+      "hypothesis": "What time does the train leave?",
+      "sim": 0.7716382741928101,
+      "err": 0.0,
+      "mos": 3.434094190597534
+    },
+    {
+      "voice": "dave",
+      "category": "pure-EN",
+      "text": "I'll meet you at seven thirty tomorrow.",
+      "hypothesis": "I'll meet you at 7.30 tomorrow.",
+      "sim": 0.7738129496574402,
+      "err": 0.2857142857142857,
+      "mos": 3.6635820865631104
+    },
+    {
+      "voice": "dave",
+      "category": "pure-EN",
+      "text": "My friend Priya is coming over this weekend.",
+      "hypothesis": "My friend Priya is coming over this weekend.",
+      "sim": 0.7311192750930786,
+      "err": 0.0,
+      "mos": 3.9633731842041016
+    },
+    {
+      "voice": "dave",
+      "category": "pure-EN",
+      "text": "After finishing the report, she grabbed her coat, locked the door, and walked out into the cold evening air.",
+      "hypothesis": "After finishing the report, she grabbed her coat, locked the door and walked out into the cold evening air.",
+      "sim": 0.8158050775527954,
+      "err": 0.0,
+      "mos": 3.8956727981567383
+    },
+    {
+      "voice": "dave",
+      "category": "pure-EN",
+      "text": "That's absolutely incredible, I can't believe it worked!",
+      "hypothesis": "That's absolutely incredible. I can't believe it worked.",
+      "sim": 0.7211196422576904,
+      "err": 0.0,
+      "mos": 3.262708902359009
+    },
+    {
+      "voice": "dave",
+      "category": "code-mixed",
+      "text": "Kal office mein meeting hai, 6 bje se.",
+      "hypothesis": "Whole office mayn meeting here, er du bodei, sir.",
+      "sim": 0.7766162157058716,
+      "err": 0.6296296296296297,
+      "mos": 3.3526973724365234
+    },
+    {
+      "voice": "dave",
+      "category": "code-mixed",
+      "text": "Main build abhi deploy krdunga, tension mat lo.",
+      "hypothesis": "then build obli deploy credi tension mat low",
+      "sim": 0.7566444277763367,
+      "err": 0.3157894736842105,
+      "mos": 3.833336591720581
+    },
+    {
+      "voice": "dave",
+      "category": "code-mixed",
+      "text": "Yaar ye schema thoda change krna padega.",
+      "hypothesis": "Yejew, Schema, do, do change, can't tabodabada.",
+      "sim": 0.8077118396759033,
+      "err": 0.5,
+      "mos": 3.990969181060791
+    },
+    {
+      "voice": "dave",
+      "category": "code-mixed",
+      "text": "Vendors se baat karke ASAP update deta hoon.",
+      "hypothesis": "Vendors Subbikoku ASAP update date. Hoon",
+      "sim": 0.7346050143241882,
+      "err": 0.24242424242424243,
+      "mos": 3.9539737701416016
+    },
+    {
+      "voice": "dave",
+      "category": "code-mixed",
+      "text": "Aaj ka plan kya hai, movie chalein ya ghar pe hi rehna hai?",
+      "hypothesis": "Iri, can plan Kyi, move y'allelow and you, I go that pey a time, hey.",
+      "sim": 0.6979494690895081,
+      "err": 0.7045454545454546,
+      "mos": 3.2598938941955566
+    },
+    {
+      "voice": "dave",
+      "category": "code-mixed",
+      "text": "Bas thoda sa kaam bacha hai, phir free hoon.",
+      "hypothesis": "Astriga Gordes Sackam, Pupi here, Pooet, Pouet, Poude, sit freehoun.",
+      "sim": 0.8212814927101135,
+      "err": 1.032258064516129,
+      "mos": 3.4675114154815674
+    }
+  ],
+  "per_category": {
+    "pure-EN": {
+      "n": 12,
+      "sim_mean": 0.7781743158896764,
+      "err_mean": 0.047619047619047616,
+      "mos_mean": 3.8718714714050293
+    },
+    "code-mixed": {
+      "n": 12,
+      "sim_mean": 0.781839927037557,
+      "err_mean": 0.5766596770858939,
+      "mos_mean": 3.782567103703817
+    }
+  }
+}
