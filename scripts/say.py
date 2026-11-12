@@ -33,6 +33,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Speak text through a cached VoiceProfile")
     parser.add_argument("--voice", required=True, help="profile name under profiles/ (e.g. jo)")
     parser.add_argument("--text", required=True)
+    parser.add_argument("--language", default="en-us", choices=["en-us", "hi-romanized"])
     parser.add_argument("--save", action="store_true", help="also write wavs to say_output/")
     args = parser.parse_args()
 
@@ -50,7 +51,7 @@ def main() -> None:
     player.start()
 
     prev = time.perf_counter()
-    for i, chunk in enumerate(synthesize(args.text, profile)):
+    for i, chunk in enumerate(synthesize(args.text, profile, language=args.language)):
         gen = time.perf_counter() - prev
         prev = time.perf_counter()
         secs = len(chunk) / SR

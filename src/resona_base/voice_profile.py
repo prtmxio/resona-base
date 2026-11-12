@@ -16,6 +16,9 @@ class VoiceProfile:
     # enroll(ref_audio, ref_text) with no name arg. Purely a caller-set
     # label for logging/filenames, e.g. profile.name = "jo".
     name: str = ""
+    # language ref_text is written in, so it is phonemized the way the
+    # reference audio actually says it ("en-us" or "hi-romanized")
+    ref_language: str = "en-us"
 
     def save(self, path: str | os.PathLike) -> None:
         path = Path(path)
@@ -26,6 +29,7 @@ class VoiceProfile:
                 "ref_codes": self.ref_codes,
                 "ref_text": self.ref_text,
                 "sample_rate": self.sample_rate,
+                "ref_language": self.ref_language,
             },
             path,
         )

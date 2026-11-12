@@ -16,9 +16,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Enroll a voice profile from a mic recording")
     parser.add_argument("name", help="profile name to save under profiles/ (e.g. ankit)")
     parser.add_argument("--seconds", type=float, default=12.0, help="recording length")
+    parser.add_argument("--text", default=REF_TEXT, help="your own line to say -- casual, the way you talk")
+    parser.add_argument("--language", default="en-us", choices=["en-us", "hi-romanized"], help="language of --text")
     args = parser.parse_args()
 
-    print(f'Read this aloud, clearly, at a natural pace:\n\n  "{REF_TEXT}"\n')
+    print(f'Say this the way you would to a friend, not read-aloud:\n\n  "{args.text}"\n')
     input("Press Enter when ready...")
 
     # Recording starts right as the countdown hits zero, not on Enter — any
@@ -34,7 +36,7 @@ def main() -> None:
     sd.wait()
     print("Done recording.")
 
-    profile = enroll(audio[:, 0], REF_TEXT)  # (T, 1) -> (T,)
+    profile = enroll(audio[:, 0], args.text, ref_language=args.language)  # (T, 1) -> (T,)
     profile.name = args.name
     profile.save(PROFILES_DIR / f"{args.name}.pt")
     print(f"Saved profile to {PROFILES_DIR / f'{args.name}.pt'}")
