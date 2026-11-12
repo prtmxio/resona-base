@@ -37,17 +37,21 @@ def _get_asr() -> WhisperModel:
     return _asr
 
 
-def transcribe(audio: np.ndarray, sr: int) -> str:
+def _resolve_language(language: str | None) -> str | None:
+    language = language if language is not None else _ASR_LANGUAGE
+    return None if language == "auto" else language
+
+
+def transcribe(audio: np.ndarray, sr: int, language: str | None = None) -> str:
     model = _get_asr()
     audio = to_mono_16k(audio, sr)
-    language = None if _ASR_LANGUAGE == "auto" else _ASR_LANGUAGE
     # condition_on_previous_text=False: distilled decoders (e.g. distil-large-v3)
     # are prone to repetition/hallucination when primed with prior-segment text;
     # our clips are short standalone turns, so cross-segment conditioning buys
     # nothing anyway.
     segments, _info = model.transcribe(
         audio,
-        language=language,
+        language=_resolve_language(language),
         vad_filter=True,
         condition_on_previous_text=False,
         initial_prompt=_ASR_INITIAL_PROMPT or None,
