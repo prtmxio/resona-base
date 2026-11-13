@@ -51,7 +51,15 @@ def main() -> None:
     player.start()
 
     prev = time.perf_counter()
-    for i, chunk in enumerate(synthesize(args.text, profile, language=args.language)):
+    # one synthesize() call per sentence: an exception ends a generator, so a
+    # sentence with no usable draw would otherwise silence the rest
+    for i, sentence in enumerate(split_sentences(args.text)):
+        try:
+            chunk = np.concatenate(list(synthesize(sentence, profile, language=args.language)))
+        except ValueError:
+            print(f"  s{i + 1}: skipped (no usable draw)")
+            prev = time.perf_counter()
+            continue
         gen = time.perf_counter() - prev
         prev = time.perf_counter()
         secs = len(chunk) / SR

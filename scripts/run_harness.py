@@ -62,11 +62,14 @@ def main() -> None:
                 print(f"  [{t_llm:.0f}ms] {sentence}")
 
                 t1 = time.perf_counter()
-                for audio_chunk in synthesize(sentence, profile):
-                    t_tts = (time.perf_counter() - t1) * 1000
-                    print(f"    tts {t_tts:.0f}ms -> playing {len(audio_chunk) / TTS_SR:.1f}s")
-                    sd.play(audio_chunk, TTS_SR)
-                    sd.wait()
+                try:
+                    for audio_chunk in synthesize(sentence, profile):
+                        t_tts = (time.perf_counter() - t1) * 1000
+                        print(f"    tts {t_tts:.0f}ms -> playing {len(audio_chunk) / TTS_SR:.1f}s")
+                        sd.play(audio_chunk, TTS_SR)
+                        sd.wait()
+                except ValueError:
+                    print("    tts skipped (no usable draw)")
                 t0 = time.perf_counter()
             messages.append({"role": "assistant", "content": " ".join(reply_parts)})
             print()

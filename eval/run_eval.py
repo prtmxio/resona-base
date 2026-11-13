@@ -1,6 +1,5 @@
 import argparse
 import json
-import os
 import re
 from pathlib import Path
 
@@ -15,6 +14,7 @@ from sim import speaker_similarity
 from synth_wer import synth_wer
 
 from resona_base import VoiceProfile, synthesize, transcribe
+from resona_base.tts import _BACKBONE_REPO
 
 PROFILES_DIR = Path("profiles")
 SAMPLES_DIR = Path("vendor/neutts-air/samples")
@@ -169,7 +169,7 @@ def main() -> None:
     parser.add_argument("--save-audio", action="store_true", help="write each synthesized clip to eval/results/audio/<tag>/")
     args = parser.parse_args()
 
-    backbone = os.environ.get("RESONA_BACKBONE_PATH", "neuphonic/neutts-air-q4-gguf")
+    backbone = _BACKBONE_REPO
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     audio_dir = None
     if args.save_audio:

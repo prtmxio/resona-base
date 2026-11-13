@@ -1,6 +1,7 @@
 import difflib
 import os
 import re
+from pathlib import Path
 from typing import Iterator
 
 import librosa
@@ -29,7 +30,10 @@ from .voice_profile import VoiceProfile
 
 _HINGLISH_LANGUAGE = "hi-romanized"
 
-_BACKBONE_REPO = os.environ.get("RESONA_BACKBONE_PATH", "neuphonic/neutts-air-q4-gguf")
+# The v3 Hinglish fine-tune, resolved from the repo root so scripts run from
+# any directory. RESONA_BACKBONE_PATH=models/neutts-air-Q4_0.gguf for stock.
+_DEFAULT_BACKBONE = Path(__file__).resolve().parents[2] / "models" / "neutts-hinglish-v3-Q8_0.gguf"
+_BACKBONE_REPO = os.environ.get("RESONA_BACKBONE_PATH", str(_DEFAULT_BACKBONE))
 
 # Reference codes are prepended to the backbone prompt on every synthesize()
 # call, so a long reference clip is a permanent per-sentence cost, not just a
