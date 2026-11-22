@@ -49,7 +49,42 @@ _ROMAN_TO_DEVANAGARI = {
     "chalein": "चलें", "chale": "चलें",
     "h": "है", "fir": "फिर", "phir": "फिर", "kaisi": "कैसी", "kaisa": "कैसा",
     "vo": "वो", "dedo": "दे दो", "yhi": "यही", "yahi": "यही",
+    # words the transliteration rules garble (long vowels, geminates, nasal
+    # clusters) or the lexicon resolves to a different word (khana/kehna,
+    # udhaar/udhar, bachane/bachne)
+    "acha": "अच्छा", "achha": "अच्छा", "accha": "अच्छा", "achi": "अच्छी", "achhi": "अच्छी",
+    "keh": "कह", "kehna": "कहना", "kehte": "कहते", "kehta": "कहता", "kehti": "कहती",
+    "khaya": "खाया", "khana": "खाना", "khaana": "खाना", "khaake": "खाके",
+    "nind": "नींद", "neend": "नींद", "sabne": "सबने", "samosa": "समोसा",
+    "shaadi": "शादी", "shadi": "शादी", "shukriya": "शुक्रिया", "sunao": "सुनाओ",
+    "tayari": "तैयारी", "tayyari": "तैयारी", "tumhara": "तुम्हारा", "tumhari": "तुम्हारी",
+    "tumhare": "तुम्हारे", "mera": "मेरा", "meri": "मेरी", "mere": "मेरे",
+    "waha": "वहाँ", "wahan": "वहाँ", "vaha": "वहाँ", "vahan": "वहाँ",
+    "de": "दे", "log": "लोग", "udhaar": "उधार", "udhar": "उधर", "bachane": "बचाने", "bujhkar": "बूझकर", "jaake": "जाके",
 }
+
+_HINDI_NUMBERS = (
+    "शून्य एक दो तीन चार पाँच छह सात आठ नौ दस ग्यारह बारह तेरह चौदह पंद्रह सोलह सत्रह अठारह उन्नीस "
+    "बीस इक्कीस बाईस तेईस चौबीस पच्चीस छब्बीस सत्ताईस अट्ठाईस उनतीस तीस इकतीस बत्तीस तैंतीस चौंतीस पैंतीस "
+    "छत्तीस सैंतीस अड़तीस उनतालीस चालीस इकतालीस बयालीस तैंतालीस चौवालीस पैंतालीस छियालीस सैंतालीस अड़तालीस "
+    "उनचास पचास इक्यावन बावन तिरेपन चौवन पचपन छप्पन सत्तावन अट्ठावन उनसठ साठ इकसठ बासठ तिरसठ चौंसठ पैंसठ "
+    "छियासठ सड़सठ अड़सठ उनहत्तर सत्तर इकहत्तर बहत्तर तिहत्तर चौहत्तर पचहत्तर छिहत्तर सतहत्तर अठहत्तर उन्यासी "
+    "अस्सी इक्यासी बयासी तिरासी चौरासी पचासी छियासी सत्तासी अट्ठासी नवासी नब्बे इक्यानवे बानवे तिरानवे "
+    "चौरानवे पंचानवे छियानवे सत्तानवे अट्ठानवे निन्यानवे"
+).split()
+assert len(_HINDI_NUMBERS) == 100
+
+
+def hindi_number(n: int) -> str:
+    # 0-99 are irregular words, so they are a table; hundreds and thousands
+    # compose ("पाँच सौ बीस"). Beyond 99,999 callers keep digit-by-digit.
+    if n < 100:
+        return _HINDI_NUMBERS[n]
+    if n < 1000:
+        head, rest = divmod(n, 100)
+        return f"{_HINDI_NUMBERS[head]} सौ" + (f" {_HINDI_NUMBERS[rest]}" if rest else "")
+    head, rest = divmod(n, 1000)
+    return f"{_HINDI_NUMBERS[head]} हज़ार" + (f" {hindi_number(rest)}" if rest else "")
 
 
 def roman_key(word: str) -> str:
@@ -160,6 +195,8 @@ class HinglishPhonemizer:
     def route(self, word: str) -> tuple[str, str]:
         lower = word.lower()
         if lower.isdigit():
+            if int(lower) < 100_000 and not lower.startswith("0") or lower == "0":
+                return "hi", hindi_number(int(lower))
             return "hi", sanscript.transliterate(lower, sanscript.ITRANS, sanscript.DEVANAGARI)
         if lower in _ROMAN_TO_DEVANAGARI:
             return "hi", _ROMAN_TO_DEVANAGARI[lower]

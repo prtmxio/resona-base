@@ -40,6 +40,9 @@ _BACKBONE_REPO = os.environ.get("RESONA_BACKBONE_PATH", str(_DEFAULT_BACKBONE))
 # slow enroll. NeuTTS-style cloning saturates well under this, so trim.
 _REF_MAX_SECONDS = 12
 _REF_SR = 16000
+_REF_PEAK = 0.9
+_MIN_VOICED_RMS = 1e-3
+_TRIM_PAD_S = 0.1
 
 _tts: NeuTTS | None = None
 
@@ -64,14 +67,37 @@ def _get_tts() -> NeuTTS:
     return _tts
 
 
+def _trim_to_speech(audio: np.ndarray, sr: int) -> np.ndarray:
+    # A fixed top_db trim keeps a noisy tail (room hiss, breath) as "speech" on
+    # a quiet mic; thresholding between this clip's own noise floor and speech
+    # level trims by what is actually voiced. Interior pauses are kept.
+    frame, hop = int(0.025 * sr), int(0.010 * sr)
+    # (T,) -> (1, F) -> (F,)
+    rms = librosa.feature.rms(y=audio, frame_length=frame, hop_length=hop)[0]
+    floor, speech = np.percentile(rms, [10, 90])
+    threshold = max(floor + 0.25 * (speech - floor), _MIN_VOICED_RMS)
+    voiced = np.flatnonzero(rms > threshold)
+    if voiced.size == 0:
+        return librosa.effects.trim(audio, top_db=35)[0]
+    pad = int(_TRIM_PAD_S * sr)
+    # rms frames are centered, so frame i spans i*hop -/+ frame//2
+    start = max(0, voiced[0] * hop - frame // 2 - pad)
+    end = min(len(audio), voiced[-1] * hop + frame // 2 + pad)
+    return audio[start:end]
+
+
 def enroll(ref_audio: np.ndarray, ref_text: str, ref_language: str = "en-us") -> VoiceProfile:
     tts = _get_tts()
     # Target codes are generated as a direct continuation of the reference
     # codes, so a reference ending in mic silence primes the backbone to keep
     # producing silence. Trim before the length cap so the cap spends its
     # budget on speech.
-    ref_audio, _ = librosa.effects.trim(ref_audio, top_db=35)
-    ref_audio = ref_audio[: _REF_MAX_SECONDS * _REF_SR]
+    ref_audio = _trim_to_speech(ref_audio, _REF_SR)[: _REF_MAX_SECONDS * _REF_SR]
+    # The model copies the reference's loudness, so normalizing here keeps
+    # output level (and the fixed _SILENT_PEAK) valid for every speaker.
+    peak = np.abs(ref_audio).max() if len(ref_audio) else 0.0
+    if peak >= 1e-4:
+        ref_audio = (ref_audio * (_REF_PEAK / peak)).astype(np.float32)
     # [T] -> [1, 1, T]: NeuCodec's tensor-input path expects [B, 1, T] and,
     # unlike its path-based load, does not resample — ref_audio must
     # already be mono float32 @ 16kHz (see util.resample for callers).
@@ -104,6 +130,7 @@ _TEMPERATURE = float(os.environ.get("RESONA_TEMPERATURE", "1.0"))
 # 5.6-14.3 phonemes/s has cut off or babbled and is resampled, and
 # generation is capped so a runaway draw can't burn the whole context.
 _PHONEMES_PER_S = 10.0
+_RATE_RANGE = (7.0, 13.0)
 _MIN_LENGTH_RATIO = {"en-us": 0.7, "hi-romanized": 0.7}
 _MAX_LENGTH_RATIO = 1.8
 _HARD_CAP_RATIO = 2.5
@@ -201,11 +228,13 @@ def _decode(tts: NeuTTS, codes: list[int]) -> np.ndarray:
     return wav if tts.watermarker is None else tts.watermarker.apply_watermark(wav, sample_rate=24_000)
 
 
-def _speak(tts: NeuTTS, sentence: str, profile: VoiceProfile, ref_phones: str, language: str) -> np.ndarray:
+def _speak(
+    tts: NeuTTS, sentence: str, profile: VoiceProfile, ref_phones: str, language: str, rate: float = _PHONEMES_PER_S
+) -> np.ndarray:
     if not _BACKBONE_REPO.endswith("gguf"):
         return tts.infer(sentence, profile.ref_codes, profile.ref_text)
     phones = " ".join(tts.phonemizer.phonemize([sentence])[0].split())
-    expected = max(1.0, _phoneme_count(phones) / _PHONEMES_PER_S * _CODES_PER_S)
+    expected = max(1.0, _phoneme_count(phones) / rate * _CODES_PER_S)
     max_codes = min(tts.max_context, int(_HARD_CAP_RATIO * expected) + _CODES_PER_S)
     min_ratio = _MIN_LENGTH_RATIO.get(language, 0.5)
     best_key, best_wav = None, None
@@ -241,5 +270,10 @@ def synthesize(text: str, profile: VoiceProfile, language: str = "en-us") -> Ite
     # "the", "to", "hi" into Hindi words the reference audio never says.
     ref_phones = " ".join(_phonemizer_for(profile.ref_language, tts).phonemize([profile.ref_text])[0].split())
     tts.phonemizer = _phonemizer_for(language, tts)
+    rate = _PHONEMES_PER_S
+    if profile.ref_text.strip():
+        # One short clip is a noisy estimate, so clamp to a plausible range.
+        ref_seconds = len(profile.ref_codes.flatten()) / _CODES_PER_S
+        rate = min(_RATE_RANGE[1], max(_RATE_RANGE[0], _phoneme_count(ref_phones) / ref_seconds))
     for sentence in split_sentences(text):
-        yield _speak(tts, sentence, profile, ref_phones, language)
+        yield _speak(tts, sentence, profile, ref_phones, language, rate)
