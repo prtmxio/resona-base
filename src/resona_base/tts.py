@@ -136,6 +136,7 @@ _MAX_LENGTH_RATIO = 1.8
 _HARD_CAP_RATIO = 2.5
 _MAX_ATTEMPTS = 3
 _SILENT_PEAK = 0.1
+_MAX_PEAK = 0.95
 
 # A draw can be the right length and loud yet not say the sentence ("Hello."
 # for "Hello, how are you today?"); RESONA_TTS_VERIFY=1 transcribes
@@ -263,6 +264,14 @@ def _speak(
     return best_wav
 
 
+def _limit_peak(wav: np.ndarray) -> np.ndarray:
+    # The backbone copies the reference's loudness and can overshoot full
+    # scale (peaks up to 1.45 measured), which clips on playback. Only scale
+    # down, so the waveform shape is kept and quiet sentences stay as they are.
+    peak = float(np.abs(wav).max())
+    return wav * (_MAX_PEAK / peak) if peak > _MAX_PEAK else wav
+
+
 def synthesize(text: str, profile: VoiceProfile, language: str = "en-us") -> Iterator[np.ndarray]:
     tts = _get_tts()
     # The reference text is phonemized in its own language, not the target
@@ -276,4 +285,4 @@ def synthesize(text: str, profile: VoiceProfile, language: str = "en-us") -> Ite
         ref_seconds = len(profile.ref_codes.flatten()) / _CODES_PER_S
         rate = min(_RATE_RANGE[1], max(_RATE_RANGE[0], _phoneme_count(ref_phones) / ref_seconds))
     for sentence in split_sentences(text):
-        yield _speak(tts, sentence, profile, ref_phones, language, rate)
+        yield _limit_peak(_speak(tts, sentence, profile, ref_phones, language, rate))
