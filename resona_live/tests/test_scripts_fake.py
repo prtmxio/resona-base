@@ -138,3 +138,32 @@ def test_aggregate_all_capped_does_not_raise():
     agg = m.aggregate([capped, dict(capped)])
     assert agg["uncapped_n"] == 0 and agg["capped"] == 2
     assert np.isnan(agg["uncapped_wait_median_ms"]) and np.isnan(agg["uncapped_post_turn_median_ms"])
+
+
+def test_paired_pools_diffs():
+    m = load_script("run_l1")
+
+    def row(pools, turn, rep, post, tts, gaps):
+        return {"pools": pools, "turn": turn, "rep": rep, "post_turn_ms": post, "stages_ms": {"tts": tts}, "gaps_ms": gaps}
+
+    rows = [row("separate", 0, 0, 3000.0, 2000.0, [100.0]), row("shared", 0, 0, 2500.0, 1800.0, [150.0, 50.0]),
+            row("separate", 0, 1, 3200.0, 2100.0, []), row("shared", 0, 1, 3300.0, 2200.0, []),
+            row("separate", 1, 0, 3000.0, 2000.0, []), row("shared", 1, 0, None, None, [])]
+    assert m.paired_pools_diffs(rows, "post_turn_ms") == [-500.0, 100.0]
+    assert m.paired_pools_diffs(rows, "tts_stage_ms") == [-200.0, 100.0]
+    assert m.paired_pools_diffs(rows, "gap_total_ms") == [100.0, 0.0, 0.0]
+
+
+def test_run_l1_fake_pools_both(tmp_path):
+    data, out = run_fake("run_l1.py", tmp_path, "--mode", "sentence", "--pools", "both", "--repeats", "2", stdout=True)
+    assert set(data["turns"]) == {"sentence/separate", "sentence/shared"}
+    for key, turns in data["turns"].items():
+        assert turns and all(t["pools"] == key.split("/")[1] and "heard" not in t for t in turns)
+    assert set(data["comparison"]["paired_pools_shared_minus_separate"]) == {"post_turn_ms", "tts_stage_ms", "gap_total_ms"}
+    assert "pools experiment: no DoD" in out and "DoD checks" not in out
+
+
+def test_run_l1_rejects_mode_both_with_pools_both():
+    proc = subprocess.run([sys.executable, str(SCRIPTS / "run_l1.py"), "--fake", "--pools", "both", "--mode", "both"],
+                          capture_output=True, text=True)
+    assert proc.returncode != 0 and "--pools both" in proc.stderr

@@ -275,6 +275,26 @@ def paired_diffs(rows: list[dict]) -> list[float]:
     return [by[("chunk", t, rep)] - by[("sentence", t, rep)] for t, rep in keys if ("sentence", t, rep) in by]
 
 
+PAIRED_METRICS = {
+    "post_turn_ms": lambda r: r["post_turn_ms"],
+    "tts_stage_ms": lambda r: (r["stages_ms"] or {}).get("tts"),
+    "gap_total_ms": lambda r: sum(r["gaps_ms"]),
+}
+
+
+def paired_pools_diffs(rows: list[dict], metric: str) -> list[float]:
+    by = {(r["pools"], r["turn"], r["rep"]): v for r in rows if (v := PAIRED_METRICS[metric](r)) is not None}
+    keys = sorted({(t, rep) for p, t, rep in by if p == "shared"})
+    return [by[("shared", t, rep)] - by[("separate", t, rep)] for t, rep in keys if ("separate", t, rep) in by]
+
+
+def make_pools(kind: str) -> dict:
+    pools = {k: ThreadPoolExecutor(max_workers=1) for k in ("turn", "asr", "llm", "tts")}
+    if kind == "shared":
+        pools["tts"] = pools["llm"]
+    return pools
+
+
 def flag_truncated(rows: list[dict]) -> None:
     longest: dict[int, int] = {}
     for r in rows:
@@ -352,7 +372,7 @@ def dod_lines(agg: dict, targets: list[int]) -> list[str]:
 
 
 def report(agg: dict, rows: dict[str, list[dict]], args) -> dict:
-    print(f"\nrun_l1 mode={args.mode} sink={args.sink} target_chars={args.target_chars} "
+    print(f"\nrun_l1 mode={args.mode} pools={args.pools} sink={args.sink} target_chars={args.target_chars} "
           f"min_words={args.min_words} repeats={args.repeats}" + ("  [FAKE: numbers are not measurements]" if args.fake else ""))
     print("measured: post-turn latency (first audio minus TurnEnd emission, the headline), stage times, gaps "
           "(perf_counter on this machine; end-of-turn wait is the real wait through ClipSource blocks and is_turn_complete, not modelled).")
@@ -362,10 +382,11 @@ def report(agg: dict, rows: dict[str, list[dict]], args) -> dict:
         print("sim sink: gaps are arrival vs modelled playback end; first audio is the modelled start.")
     print(f"estimate: {BASELINE_MS} ms sentence post-turn baseline = turn check 40 + ASR 535 + LLM first sentence 174 + "
           "TTS first sentence 2625 (sum from the old measured baseline).")
-    head = f"{'mode':<9}{'turns':>6}{'post med':>9}{'IQR':>7}{'min':>7}{'max':>7}{'gaps/t':>7}{'gap med':>8}{'p90':>7}{'max':>7}{'gap tot':>8}{'mid/bnd':>9}{'uf':>4}{'fail':>5}"
+    w = max(9, *(len(k) + 1 for k in agg))
+    head = f"{'mode':<{w}}{'turns':>6}{'post med':>9}{'IQR':>7}{'min':>7}{'max':>7}{'gaps/t':>7}{'gap med':>8}{'p90':>7}{'max':>7}{'gap tot':>8}{'mid/bnd':>9}{'uf':>4}{'fail':>5}"
     print(head)
     for mode, a in agg.items():
-        print(f"{mode:<9}{a['turns']:>6}{a['post_turn_median']:>9.0f}{a['post_turn_iqr']:>7.0f}{a['post_turn_min']:>7.0f}"
+        print(f"{mode:<{w}}{a['turns']:>6}{a['post_turn_median']:>9.0f}{a['post_turn_iqr']:>7.0f}{a['post_turn_min']:>7.0f}"
               f"{a['post_turn_max']:>7.0f}{a['gaps_per_turn_median']:>7.1f}{a['gap_median_ms']:>8.0f}"
               f"{a['gap_p90_ms']:>7.0f}{a['gap_max_ms']:>7.0f}{a['gap_total_per_turn_median_ms']:>8.0f}"
               f"{a['gaps_mid']:>5}/{a['gaps_boundary']:<3}{a['underflows']:>4}{a['tts_failures']:>5}")
@@ -405,6 +426,17 @@ def report(agg: dict, rows: dict[str, list[dict]], args) -> dict:
             print(f"paired POST-TURN latency (post_turn_ms) chunk - sentence per (clip, repeat): median {med:.0f} ms, 95% CI [{lo:.0f}, {hi:.0f}] "
                   f"(n={len(diffs)}, bootstrap 1000 resamples); unpaired medians: sentence "
                   f"{agg['sentence']['post_turn_median']:.0f} ms, chunk {agg['chunk']['post_turn_median']:.0f} ms")
+    if args.pools == "both":
+        for name in PAIRED_METRICS:
+            diffs = paired_pools_diffs(rows[f"{args.mode}/shared"] + rows[f"{args.mode}/separate"], name)
+            if diffs:
+                lo, hi = bootstrap_median_ci(diffs)
+                med = float(np.median(diffs))
+                out.setdefault("paired_pools_shared_minus_separate", {})[name] = {"median": med, "ci95": [lo, hi], "n": len(diffs)}
+                print(f"paired {name} shared - separate per (clip, repeat): median {med:+.0f} ms, 95% CI [{lo:.0f}, {hi:.0f}] "
+                      f"(n={len(diffs)}, bootstrap 1000 resamples)" + (" -> within noise" if lo <= 0 <= hi else ""))
+        print("pools experiment: no DoD, result is the paired shared-minus-separate difference")
+        return out
     fit = fixed_overhead()
     targets = ttfa_targets(fit)
     if fit is None:
@@ -422,6 +454,8 @@ def report(agg: dict, rows: dict[str, list[dict]], args) -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser(description="end-to-end time to first audio and gaps, on recorded clips")
     parser.add_argument("--mode", choices=["sentence", "chunk", "both"], default="both")
+    parser.add_argument("--pools", choices=["separate", "shared", "both"], default="separate",
+                        help="shared: llm and tts run on one single-worker executor")
     parser.add_argument("--sink", choices=["sim", "device"], default="sim")
     parser.add_argument("--target-chars", type=int, default=80)
     parser.add_argument("--min-words", type=int, default=6)
@@ -434,6 +468,8 @@ def main() -> None:
     args = parser.parse_args()
     if args.fake and args.sink != "sim":
         parser.error("--fake works with --sink sim only")
+    if args.pools == "both" and args.mode == "both":
+        parser.error("--pools both needs a single --mode (sentence or chunk); --mode both with --pools both is not supported")
 
     if args.fake:
         fns, profile, clips = fake_fns(), None, fake_clips()
@@ -441,31 +477,37 @@ def main() -> None:
         from resona_base import VoiceProfile
 
         fns, profile, clips = real_fns(), VoiceProfile.load(PROFILES_DIR / f"{args.voice}.pt"), load_clips(args.clips)
-    pools = {k: ThreadPoolExecutor(max_workers=1) for k in ("turn", "asr", "llm", "tts")}
     call_fns = fns if args.fake else {}
     modes = ["sentence", "chunk"] if args.mode == "both" else [args.mode]
+    kinds = ["separate", "shared"] if args.pools == "both" else [args.pools]
+    pools = {k: make_pools(k) for k in kinds}
+    configs = [(m, k) for m in modes for k in kinds]
+
+    def key(cfg):
+        return f"{cfg[0]}/{cfg[1]}" if args.pools == "both" else cfg[0]
 
     warmup(fns, profile)
     if not args.fake:
-        for mode in modes:
-            asyncio.run(run_once(mode, clips[:1], pools, {}, profile, args))
-    rows: dict[str, list[dict]] = {m: [] for m in modes}
+        for mode, kind in configs:
+            asyncio.run(run_once(mode, clips[:1], pools[kind], {}, profile, args))
+    rows: dict[str, list[dict]] = {key(c): [] for c in configs}
     for rep in range(args.repeats):
-        for mode in mode_order(modes, rep):
-            new = asyncio.run(run_once(mode, clips, pools, call_fns, profile, args))
-            rows[mode] += [{**r, "rep": rep} for r in new]
-            print(f"\rrepeat {rep + 1}/{args.repeats} {mode}", end="", flush=True)
+        for mode, kind in mode_order(configs, rep):
+            new = asyncio.run(run_once(mode, clips, pools[kind], call_fns, profile, args))
+            rows[key((mode, kind))] += [{**r, "rep": rep, "pools": kind} for r in new]
+            print(f"\rrepeat {rep + 1}/{args.repeats} {key((mode, kind))}", end="", flush=True)
     flag_truncated([r for rs in rows.values() for r in rs])
     agg = {m: aggregate(r) for m, r in rows.items()}
     extra = report(agg, rows, args)
     if args.show_text:
-        for r in rows[modes[0]][: len(clips)]:
+        for r in next(iter(rows.values()))[: len(clips)]:
             print(f"clip {r['turn']} heard: {r['heard']}")
     for rs in rows.values():
         for r in rs:
             del r["heard"]
 
-    default = f"fake_run_l1_{args.mode}_{args.sink}.json" if args.fake else f"run_l1_{args.mode}_{args.sink}.json"
+    suffix = "" if args.pools == "separate" else f"_pools-{args.pools}"
+    default = f"{'fake_' if args.fake else ''}run_l1_{args.mode}_{args.sink}{suffix}.json"
     out = args.out or RESULTS_DIR / default
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps({"args": {k: str(v) for k, v in vars(args).items()}, "aggregate": agg, "comparison": extra, "turns": rows}, indent=2))
