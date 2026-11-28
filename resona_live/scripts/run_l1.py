@@ -45,13 +45,14 @@ def fake_fns() -> dict:
             time.sleep(0.05)
             yield s
 
-    return {"turn": lambda audio, sr: True, "asr": lambda audio, sr, lang: "hello how are you doing today",
+    return {"turn": lambda audio, sr: len(audio) >= 1.4 * MIC_SR, "asr": lambda audio, sr, lang: "hello how are you doing today",
             "llm": generate, "tts": synth}
 
 
 def fake_clips(n: int = 2) -> list[np.ndarray]:
-    t = np.arange(int(0.8 * MIC_SR)) / MIC_SR
-    return [(0.3 * np.sin(2 * np.pi * 200 * t)).astype(np.float32) for _ in range(n)]  # (T,) float32
+    t = np.arange(int(0.6 * MIC_SR)) / MIC_SR
+    speech = (0.3 * np.sin(2 * np.pi * 200 * t)).astype(np.float32)  # (T,) float32
+    return [np.concatenate([speech, np.zeros(int(0.6 * MIC_SR), np.float32)]) for _ in range(n)]  # (T,) -> (T + 0.6*MIC_SR,)
 
 
 def load_clips(names: list[str]) -> list[np.ndarray]:
@@ -114,7 +115,7 @@ def sentence_starts(pieces: list[str], sentences: list[str]) -> set[int]:
     return starts
 
 
-async def run_once(mode, clips, pools, fns, profile, args) -> list[dict]:
+async def run_once(mode, clips, pools, fns, profile, args, early=False) -> list[dict]:
     gate = asyncio.Event()
     gate.set()
     events: list[tuple] = []
@@ -124,8 +125,8 @@ async def run_once(mode, clips, pools, fns, profile, args) -> list[dict]:
         events.append((time.perf_counter(), name, turn, info))
 
     src = ClipSource(gate, speed=8.0 if args.fake else 1.0)
-    turn = Turn(pools["turn"], fn=fns.get("turn"))
-    asr = ASR(pools["asr"], fn=fns.get("asr"))
+    turn = Turn(pools["turn"], fn=fns.get("turn"), pause=early)
+    asr = ASR(pools["asr"], fn=fns.get("asr"), early=early)
     llm = LLM(pools["llm"], fn=fns.get("llm"), chunk=mode == "chunk",
               target_chars=args.target_chars, min_words=args.min_words)
     tts = TTS(pools["tts"], profile, "en-us", fn=fns.get("tts"))
@@ -193,8 +194,10 @@ async def run_once(mode, clips, pools, fns, profile, args) -> list[dict]:
     speaker._add_gap = traced_add_gap
 
     task = asyncio.create_task(Pipeline(src, turn, asr, llm, tts, speaker).run())
+    spec = []
     try:
         for i, clip in enumerate(clips):
+            before = (asr.spec_hits, asr.spec_misses, asr.spec_skipped)
             llm.messages = []
             state.update(block=0, end_block=speech_end_block(clip), n_audio=0)
             turn_done.clear()
@@ -206,9 +209,11 @@ async def run_once(mode, clips, pools, fns, profile, args) -> list[dict]:
                 if time.perf_counter() > deadline:
                     raise TimeoutError(f"no reply_end for clip {i}")
                 await asyncio.sleep(0.01)
+            spec.append(dict(zip(("spec_hits", "spec_misses", "spec_skipped"),
+                                 (a - b for a, b in zip((asr.spec_hits, asr.spec_misses, asr.spec_skipped), before)))))
     finally:
         task.cancel()
-    return [turn_row(mode, i, events, speaker.replies[i]) for i in range(len(clips))]
+    return [{**turn_row(mode, i, events, speaker.replies[i]), **spec[i]} for i in range(len(clips))]
 
 
 def turn_row(mode: str, turn: int, events: list[tuple], reply: dict) -> dict:
@@ -286,6 +291,26 @@ def paired_pools_diffs(rows: list[dict], metric: str) -> list[float]:
     by = {(r["pools"], r["turn"], r["rep"]): v for r in rows if (v := PAIRED_METRICS[metric](r)) is not None}
     keys = sorted({(t, rep) for p, t, rep in by if p == "shared"})
     return [by[("shared", t, rep)] - by[("separate", t, rep)] for t, rep in keys if ("separate", t, rep) in by]
+
+
+EARLY_METRICS = {
+    "ttfa_ms": lambda r: None if r["capped"] else r["ttfa_ms"],
+    "wait_ms": lambda r: None if r["capped"] else r["wait_ms"],
+    "post_turn_ms": lambda r: r["post_turn_ms"],
+    "asr_stage_ms": lambda r: (r["stages_ms"] or {}).get("asr"),
+}
+
+
+def paired_early_diffs(rows: list[dict], metric: str) -> list[float]:
+    by = {(r["early"], r["turn"], r["rep"]): v for r in rows if (v := EARLY_METRICS[metric](r)) is not None}
+    keys = sorted({(t, rep) for e, t, rep in by if e})
+    return [by[(True, t, rep)] - by[(False, t, rep)] for t, rep in keys if (False, t, rep) in by]
+
+
+def text_differs(rows: list[dict]) -> tuple[int, list[tuple]]:
+    by = {(r["early"], r["turn"], r["rep"]): r["heard"] for r in rows}
+    pairs = [(t, rep, by[(True, t, rep)], by[(False, t, rep)]) for e, t, rep in sorted(by) if e and (False, t, rep) in by]
+    return len(pairs), [p for p in pairs if p[2] != p[3]]
 
 
 def make_pools(kind: str) -> dict:
@@ -372,7 +397,7 @@ def dod_lines(agg: dict, targets: list[int]) -> list[str]:
 
 
 def report(agg: dict, rows: dict[str, list[dict]], args) -> dict:
-    print(f"\nrun_l1 mode={args.mode} pools={args.pools} sink={args.sink} target_chars={args.target_chars} "
+    print(f"\nrun_l1 mode={args.mode} pools={args.pools} early_asr={args.early_asr} sink={args.sink} target_chars={args.target_chars} "
           f"min_words={args.min_words} repeats={args.repeats}" + ("  [FAKE: numbers are not measurements]" if args.fake else ""))
     print("measured: post-turn latency (first audio minus TurnEnd emission, the headline), stage times, gaps "
           "(perf_counter on this machine; end-of-turn wait is the real wait through ClipSource blocks and is_turn_complete, not modelled).")
@@ -437,6 +462,27 @@ def report(agg: dict, rows: dict[str, list[dict]], args) -> dict:
                       f"(n={len(diffs)}, bootstrap 1000 resamples)" + (" -> within noise" if lo <= 0 <= hi else ""))
         print("pools experiment: no DoD, result is the paired shared-minus-separate difference")
         return out
+    if args.early_asr == "both":
+        for name in EARLY_METRICS:
+            diffs = paired_early_diffs(rows[f"{args.mode}/early-on"] + rows[f"{args.mode}/early-off"], name)
+            if diffs:
+                lo, hi = bootstrap_median_ci(diffs)
+                med = float(np.median(diffs))
+                out.setdefault("paired_early_on_minus_off", {})[name] = {"median": med, "ci95": [lo, hi], "n": len(diffs)}
+                print(f"paired {name} early-on - early-off per (clip, repeat): median {med:+.0f} ms, 95% CI [{lo:.0f}, {hi:.0f}] "
+                      f"(n={len(diffs)}, bootstrap 1000 resamples)" + (" -> within noise" if lo <= 0 <= hi else ""))
+        n_pairs, differ = text_differs(rows[f"{args.mode}/early-on"] + rows[f"{args.mode}/early-off"])
+        out["early_text_differs"] = {"fraction": len(differ) / max(n_pairs, 1), "n": n_pairs}
+        print(f"transcripts differing between early-on and early-off: {len(differ)}/{n_pairs} paired turns")
+        if args.show_text:
+            for t, rep, on, off in differ:
+                print(f"  clip {t} rep {rep}: on={on!r} off={off!r}")
+        on_rows = rows[f"{args.mode}/early-on"]
+        print("reuse: " + ", ".join(f"{k} {sum(r[k] for r in on_rows)}" for k in ("spec_hits", "spec_misses", "spec_skipped")))
+        print("headline is ttfa_ms (from speech end, capped turns excluded); wait_ms shows whether speculative Whisper delays "
+              "TurnEnd itself; post_turn_ms and asr_stage_ms are secondary.")
+        print("early-asr experiment: no DoD, result is the paired on-minus-off difference")
+        return out
     fit = fixed_overhead()
     targets = ttfa_targets(fit)
     if fit is None:
@@ -456,6 +502,8 @@ def main() -> None:
     parser.add_argument("--mode", choices=["sentence", "chunk", "both"], default="both")
     parser.add_argument("--pools", choices=["separate", "shared", "both"], default="separate",
                         help="shared: llm and tts run on one single-worker executor")
+    parser.add_argument("--early-asr", choices=["on", "off", "both"], default="off",
+                        help="on: transcribe at a 0.4 s pause so TurnEnd can reuse it")
     parser.add_argument("--sink", choices=["sim", "device"], default="sim")
     parser.add_argument("--target-chars", type=int, default=80)
     parser.add_argument("--min-words", type=int, default=6)
@@ -471,6 +519,9 @@ def main() -> None:
     if args.pools == "both" and args.mode == "both":
         parser.error("--pools both needs a single --mode (sentence or chunk); --mode both with --pools both is not supported")
 
+    if args.early_asr == "both" and (args.mode == "both" or args.pools == "both"):
+        parser.error("--early-asr both needs a single --mode and --pools (not both)")
+
     if args.fake:
         fns, profile, clips = fake_fns(), None, fake_clips()
     else:
@@ -481,21 +532,24 @@ def main() -> None:
     modes = ["sentence", "chunk"] if args.mode == "both" else [args.mode]
     kinds = ["separate", "shared"] if args.pools == "both" else [args.pools]
     pools = {k: make_pools(k) for k in kinds}
-    configs = [(m, k) for m in modes for k in kinds]
+    earlies = [False, True] if args.early_asr == "both" else [args.early_asr == "on"]
+    configs = [(m, k, e) for m in modes for k in kinds for e in earlies]
 
     def key(cfg):
-        return f"{cfg[0]}/{cfg[1]}" if args.pools == "both" else cfg[0]
+        if args.pools == "both":
+            return f"{cfg[0]}/{cfg[1]}"
+        return f"{cfg[0]}/early-{'on' if cfg[2] else 'off'}" if args.early_asr == "both" else cfg[0]
 
     warmup(fns, profile)
     if not args.fake:
-        for mode, kind in configs:
-            asyncio.run(run_once(mode, clips[:1], pools[kind], {}, profile, args))
+        for mode, kind, early in configs:
+            asyncio.run(run_once(mode, clips[:1], pools[kind], {}, profile, args, early))
     rows: dict[str, list[dict]] = {key(c): [] for c in configs}
     for rep in range(args.repeats):
-        for mode, kind in mode_order(configs, rep):
-            new = asyncio.run(run_once(mode, clips, pools[kind], call_fns, profile, args))
-            rows[key((mode, kind))] += [{**r, "rep": rep, "pools": kind} for r in new]
-            print(f"\rrepeat {rep + 1}/{args.repeats} {key((mode, kind))}", end="", flush=True)
+        for mode, kind, early in mode_order(configs, rep):
+            new = asyncio.run(run_once(mode, clips, pools[kind], call_fns, profile, args, early))
+            rows[key((mode, kind, early))] += [{**r, "rep": rep, "pools": kind, "early": early} for r in new]
+            print(f"\rrepeat {rep + 1}/{args.repeats} {key((mode, kind, early))}", end="", flush=True)
     flag_truncated([r for rs in rows.values() for r in rs])
     agg = {m: aggregate(r) for m, r in rows.items()}
     extra = report(agg, rows, args)
@@ -507,6 +561,7 @@ def main() -> None:
             del r["heard"]
 
     suffix = "" if args.pools == "separate" else f"_pools-{args.pools}"
+    suffix += "" if args.early_asr == "off" else f"_early-{args.early_asr}"
     default = f"{'fake_' if args.fake else ''}run_l1_{args.mode}_{args.sink}{suffix}.json"
     out = args.out or RESULTS_DIR / default
     out.parent.mkdir(parents=True, exist_ok=True)

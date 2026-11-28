@@ -46,6 +46,23 @@ def test_run_l1_fake(tmp_path):
     assert any(t["gaps_ms"] for turns in data["turns"].values() for t in turns)
 
 
+def test_run_l1_fake_early_asr_both(tmp_path):
+    data = run_fake("run_l1.py", tmp_path, "--mode", "chunk", "--early-asr", "both", "--repeats", "2")
+    assert set(data["aggregate"]) == {"chunk/early-on", "chunk/early-off"}
+    assert data["args"]["early_asr"] == "both"
+    assert set(data["comparison"]["paired_early_on_minus_off"]) == {"ttfa_ms", "wait_ms", "post_turn_ms", "asr_stage_ms"}
+    assert sum(t["spec_hits"] for t in data["turns"]["chunk/early-on"]) > 0
+    assert sum(t["spec_hits"] + t["spec_misses"] + t["spec_skipped"] for t in data["turns"]["chunk/early-off"]) == 0
+    assert data["comparison"]["early_text_differs"]["n"] > 0
+
+
+def test_run_l1_fake_early_asr_both_rejects_mode_both():
+    proc = subprocess.run(
+        [sys.executable, str(SCRIPTS / "run_l1.py"), "--fake", "--early-asr", "both"], capture_output=True, text=True
+    )
+    assert proc.returncode != 0
+
+
 def test_run_l1_fake_rejects_device(tmp_path):
     proc = subprocess.run(
         [sys.executable, str(SCRIPTS / "run_l1.py"), "--fake", "--sink", "device"], capture_output=True, text=True

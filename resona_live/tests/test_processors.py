@@ -7,14 +7,14 @@ from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
-from resona_live.frames import Control, LLMText, Transcript, TTSAudio, TurnEnd
+from resona_live.frames import AudioIn, Control, Interrupt, LLMText, SpeechPause, Transcript, TTSAudio, TurnEnd
 from resona_live.pipeline import Pipeline, Processor
 from resona_live.processors.asr import ASR
 from resona_live.processors.llm import LLM
 from resona_live.processors.source import BLOCK, ClipSource
 from resona_live.processors.speaker import SimSpeaker
 from resona_live.processors.tts import TTS
-from resona_live.processors.turn import Turn
+from resona_live.processors.turn import SPEECH_EPS, Turn, tail_is_quiet
 
 SENTENCE = "Well, I think we should go to the market today, and then we can cook dinner together."
 
@@ -171,7 +171,7 @@ def test_event_loop_stays_responsive():
             last = now
 
     sink = Sink()
-    pipe = Pipeline(ASR(pool(), slow), sink)
+    pipe = Pipeline(ASR(pool(), slow, early=True), sink)
 
     async def feed():
         hb = asyncio.create_task(heartbeat())
@@ -345,6 +345,199 @@ def test_sim_speaker_end_to_end_reopens_gate():
     r = sp.replies[0]
     assert len(sp.replies) == 1 and r["first_audio"] is not None
     assert r["n_gaps"] == len(r["gaps_ms"]) and r["underflows"] == 0
+
+
+def audio(speech_blocks, silence_blocks):
+    return np.concatenate([np.full(BLOCK * speech_blocks, 0.3, np.float32), np.zeros(BLOCK * silence_blocks, np.float32)])
+
+
+async def collect(proc, frame):
+    return [f async for f in proc.process(frame)]
+
+
+def counting_asr(text="hello", early=True, **kw):
+    calls = []
+
+    def fn(a, sr, lang):
+        calls.append(len(a))
+        return text
+
+    return ASR(pool(), fn, early=early, **kw), calls
+
+
+def test_early_asr_reuses_speculation_when_tail_silent():
+    asr, calls = counting_asr()
+
+    async def go():
+        assert await collect(asr, SpeechPause(0, audio(6, 2))) == []
+        return await collect(asr, TurnEnd(0, audio(6, 5)))
+
+    out = asyncio.run(go())
+    assert calls == [BLOCK * 8] and out == [Transcript(0, "hello")]
+
+
+def test_early_asr_retranscribes_when_speech_resumes():
+    asr, calls = counting_asr()
+
+    async def go():
+        await collect(asr, SpeechPause(0, audio(6, 2)))
+        return await collect(asr, TurnEnd(0, np.concatenate([audio(6, 2), audio(2, 3)])))
+
+    asyncio.run(go())
+    assert len(calls) == 2 and calls[1] == BLOCK * 13
+
+
+def test_early_asr_ignores_speculation_from_other_turn():
+    asr, calls = counting_asr()
+
+    async def go():
+        await collect(asr, SpeechPause(0, audio(6, 2)))
+        await collect(asr, TurnEnd(1, audio(6, 5)))
+
+    asyncio.run(go())
+    assert len(calls) == 2
+
+
+def test_early_asr_skips_when_inbox_nonempty():
+    asr, calls = counting_asr()
+
+    async def go():
+        asr.inbox.put_nowait(TurnEnd(0, audio(6, 5)))
+        await collect(asr, SpeechPause(0, audio(6, 2)))
+
+    asyncio.run(go())
+    assert calls == []
+
+
+def test_early_asr_turn_end_during_speculation_waits_without_second_call():
+    release = threading.Event()
+    calls = []
+
+    def slow(a, sr, lang):
+        calls.append(len(a))
+        release.wait(5)
+        return "hello"
+
+    sink = Sink()
+    pipe = Pipeline(ASR(pool(), slow, early=True), sink)
+
+    async def feed():
+        await pipe.put(SpeechPause(0, audio(6, 2)))
+        await wait_for(lambda: calls)
+        await pipe.put(TurnEnd(0, audio(6, 5)))
+        await asyncio.sleep(0.05)
+        assert not sink.got
+        release.set()
+
+    run(pipe, feed, lambda: wait_for(lambda: sink.got))
+    assert calls == [BLOCK * 8] and sink.got == [Transcript(0, "hello")]
+
+
+def test_early_asr_off_ignores_pause():
+    asr, calls = counting_asr(early=False)
+
+    async def go():
+        assert await collect(asr, SpeechPause(0, audio(6, 2))) == []
+        return await collect(asr, TurnEnd(0, audio(6, 5)))
+
+    asyncio.run(go())
+    assert calls == [BLOCK * 11]
+
+
+def test_early_asr_empty_text_is_reply_end():
+    asr, calls = counting_asr(text="  ")
+
+    async def go():
+        await collect(asr, SpeechPause(0, audio(6, 2)))
+        return await collect(asr, TurnEnd(0, audio(6, 5)))
+
+    assert asyncio.run(go()) == [Control(0, "reply_end")] and len(calls) == 1
+
+
+def feed_turn(turn, blocks):
+    async def go():
+        return [f for b in blocks for f in await collect(turn, AudioIn(0, b))]
+
+    return asyncio.run(go())
+
+
+def test_turn_one_pause_per_silence_run_and_again_after_speech():
+    speech, quiet = np.full(BLOCK, 0.3, np.float32), np.zeros(BLOCK, np.float32)
+    turn = Turn(pool(), lambda a, sr: False, pause=True)
+    out = feed_turn(turn, [speech] * 6 + [quiet] * 4 + [speech] + [quiet] * 3)
+    assert [len(f.samples) for f in out] == [BLOCK * 8, BLOCK * 13]
+    assert all(isinstance(f, SpeechPause) for f in out)
+
+
+def test_turn_pause_precedes_turn_end_and_state_resets():
+    speech, quiet = np.full(BLOCK, 0.3, np.float32), np.zeros(BLOCK, np.float32)
+    turn = Turn(pool(), lambda a, sr: len(a) >= BLOCK * 8, pause=True)
+    out = feed_turn(turn, [speech] * 6 + [quiet] * 2)
+    assert [type(f) for f in out] == [SpeechPause, TurnEnd]
+    assert turn.loudest == 0.0 and turn.quiet_n == 0 and not turn.paused
+
+
+def test_turn_pause_off_emits_nothing():
+    speech, quiet = np.full(BLOCK, 0.3, np.float32), np.zeros(BLOCK, np.float32)
+    assert feed_turn(Turn(pool(), lambda a, sr: False), [speech] * 6 + [quiet] * 4) == []
+
+
+def test_turn_silence_only_never_pauses():
+    assert feed_turn(Turn(pool(), lambda a, sr: False, pause=True), [np.zeros(BLOCK, np.float32)] * 10) == []
+
+
+def test_tail_is_quiet_start_at_end_is_true():
+    assert tail_is_quiet(audio(3, 2), BLOCK * 5, BLOCK)
+
+
+def test_tail_is_quiet_soft_tail_below_ten_percent_only():
+    peak = np.full(BLOCK, 0.3, np.float32)
+    assert tail_is_quiet(np.concatenate([peak, np.full(BLOCK, 0.02, np.float32)]), BLOCK, BLOCK)
+    assert not tail_is_quiet(np.concatenate([peak, np.full(BLOCK, 0.04, np.float32)]), BLOCK, BLOCK)
+
+
+def test_tail_is_quiet_tiny_loudest_is_not_quiet():
+    x = np.full(BLOCK * 3, SPEECH_EPS / 2, np.float32)
+    assert not tail_is_quiet(x, BLOCK, BLOCK)
+
+
+def test_tail_is_quiet_unaligned_start():
+    x = audio(3, 2)
+    assert tail_is_quiet(x, BLOCK * 3 + 100, BLOCK)
+    assert not tail_is_quiet(x, BLOCK * 3 - 100, BLOCK)
+
+
+def test_turn_pause_respects_min_s():
+    speech, quiet = np.full(BLOCK, 0.3, np.float32), np.zeros(BLOCK, np.float32)
+    assert feed_turn(Turn(pool(), lambda a, sr: False, pause=True), [speech] + [quiet] * 3) == []
+
+
+def test_interrupt_drops_stale_spec_and_queued_frames():
+    asr, calls = counting_asr()
+
+    async def go():
+        await collect(asr, SpeechPause(0, audio(6, 2)))
+        asr.inbox.put_nowait(TurnEnd(0, audio(6, 5)))
+        asr.on_system(Interrupt(1))
+        assert asr.inbox.empty()
+        return await collect(asr, TurnEnd(1, audio(6, 5)))
+
+    assert asyncio.run(go()) == [Transcript(1, "hello")] and len(calls) == 2 and asr.spec_hits == 0
+
+
+def test_asr_counts_hits_misses_skipped():
+    asr, _ = counting_asr()
+
+    async def go():
+        await collect(asr, SpeechPause(0, audio(6, 2)))
+        await collect(asr, TurnEnd(0, audio(6, 5)))
+        await collect(asr, SpeechPause(1, audio(6, 2)))
+        await collect(asr, TurnEnd(1, np.concatenate([audio(6, 2), audio(2, 3)])))
+        asr.inbox.put_nowait(TurnEnd(2, audio(6, 5)))
+        await collect(asr, SpeechPause(2, audio(6, 2)))
+
+    asyncio.run(go())
+    assert (asr.spec_hits, asr.spec_misses, asr.spec_skipped) == (1, 1, 1)
 
 
 def test_importing_processors_does_not_import_resona_base():

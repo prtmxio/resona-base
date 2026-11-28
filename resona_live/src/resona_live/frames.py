@@ -28,6 +28,11 @@ class TurnEnd(Frame):
 
 
 @dataclass(frozen=True, slots=True)
+class SpeechPause(Frame):
+    samples: np.ndarray  # (N,) float32 at MIC_SR: speech plus ~0.4 s silence so far
+
+
+@dataclass(frozen=True, slots=True)
 class Transcript(Frame):
     text: str
 
