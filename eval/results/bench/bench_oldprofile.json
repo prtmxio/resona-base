@@ -1,0 +1,410 @@
+[
+  {
+    "run": 0,
+    "category": "pure-EN",
+    "i": 0,
+    "seconds": 3.38,
+    "rate": 5.029585798816568,
+    "synth_s": 2.874320025000088,
+    "hypothesis": "Hello, how are you today?",
+    "flags": [],
+    "path": "eval/results/bench/bench_oldprofile/run0_pure-EN_0.wav"
+  },
+  {
+    "run": 0,
+    "category": "pure-EN",
+    "i": 1,
+    "seconds": 3.44,
+    "rate": 5.813953488372093,
+    "synth_s": 2.4552286719999756,
+    "hypothesis": "What time does that train leave?",
+    "flags": [],
+    "path": "eval/results/bench/bench_oldprofile/run0_pure-EN_1.wav"
+  },
+  {
+    "run": 0,
+    "category": "pure-EN",
+    "i": 2,
+    "seconds": 3.52,
+    "rate": 7.386363636363637,
+    "synth_s": 2.3831545570001254,
+    "hypothesis": "I'll meet you at 7.30 tomorrow.",
+    "flags": [],
+    "path": "eval/results/bench/bench_oldprofile/run0_pure-EN_2.wav"
+  },
+  {
+    "run": 0,
+    "category": "pure-EN",
+    "i": 3,
+    "seconds": 4.5,
+    "rate": 7.333333333333333,
+    "synth_s": 3.0034469249999347,
+    "hypothesis": "My friend Pierre is coming over this weekend.",
+    "flags": [],
+    "path": "eval/results/bench/bench_oldprofile/run0_pure-EN_3.wav"
+  },
+  {
+    "run": 0,
+    "category": "pure-EN",
+    "i": 4,
+    "seconds": 10.12,
+    "rate": 6.818181818181818,
+    "synth_s": 6.326812997000161,
+    "hypothesis": "After finishing the report, she grabbed her coat, locked her the door and walked out into the cold evening air.",
+    "flags": [],
+    "path": "eval/results/bench/bench_oldprofile/run0_pure-EN_4.wav"
+  },
+  {
+    "run": 0,
+    "category": "pure-EN",
+    "i": 5,
+    "seconds": 1.52,
+    "rate": 26.973684210526315,
+    "synth_s": 15.218398858,
+    "hypothesis": "That's a",
+    "flags": [
+      "CUT",
+      "EN_MISS"
+    ],
+    "path": "eval/results/bench/bench_oldprofile/run0_pure-EN_5.wav"
+  },
+  {
+    "run": 0,
+    "category": "code-mixed",
+    "i": 0,
+    "seconds": 8.5,
+    "rate": 3.176470588235294,
+    "synth_s": 11.201630593000118,
+    "hypothesis": "\"'Kal, office, in knitting, \"'Chay' by Jha'Bajah, Bajor'",
+    "flags": [
+      "RUNAWAY",
+      "HI_MISS"
+    ],
+    "path": "eval/results/bench/bench_oldprofile/run0_code-mixed_0.wav"
+  },
+  {
+    "run": 0,
+    "category": "code-mixed",
+    "i": 1,
+    "seconds": 4.48,
+    "rate": 8.258928571428571,
+    "synth_s": 2.9083922320000966,
+    "hypothesis": "I will now deploy cuttung. Tension, let's look.",
+    "flags": [],
+    "path": "eval/results/bench/bench_oldprofile/run0_code-mixed_1.wav"
+  },
+  {
+    "run": 0,
+    "category": "code-mixed",
+    "i": 2,
+    "seconds": 4.88,
+    "rate": 6.762295081967213,
+    "synth_s": 9.291160870999647,
+    "hypothesis": "Yeah, this schema, a little change to change",
+    "flags": [],
+    "path": "eval/results/bench/bench_oldprofile/run0_code-mixed_2.wav"
+  },
+  {
+    "run": 0,
+    "category": "code-mixed",
+    "i": 3,
+    "seconds": 5.56,
+    "rate": 6.654676258992806,
+    "synth_s": 3.535452910999993,
+    "hypothesis": "Wendez's to talk to ASAP update I'm",
+    "flags": [],
+    "path": "eval/results/bench/bench_oldprofile/run0_code-mixed_3.wav"
+  },
+  {
+    "run": 0,
+    "category": "code-mixed",
+    "i": 4,
+    "seconds": 5.16,
+    "rate": 7.751937984496124,
+    "synth_s": 4.878296837000107,
+    "hypothesis": "Aad's plan what is? movie Cheney Ghaar Pha He has",
+    "flags": [],
+    "path": "eval/results/bench/bench_oldprofile/run0_code-mixed_4.wav"
+  },
+  {
+    "run": 0,
+    "category": "code-mixed",
+    "i": 5,
+    "seconds": 4.26,
+    "rate": 6.807511737089202,
+    "synth_s": 2.789666673999818,
+    "hypothesis": "Just a little bit of a little bit free ho. That the",
+    "flags": [],
+    "path": "eval/results/bench/bench_oldprofile/run0_code-mixed_5.wav"
+  },
+  {
+    "run": 1,
+    "category": "pure-EN",
+    "i": 0,
+    "seconds": 4.92,
+    "rate": 3.4552845528455287,
+    "synth_s": 9.942972007999742,
+    "hypothesis": "Hello, how are you today?",
+    "flags": [
+      "RUNAWAY"
+    ],
+    "path": "eval/results/bench/bench_oldprofile/run1_pure-EN_0.wav"
+  },
+  {
+    "run": 1,
+    "category": "pure-EN",
+    "i": 1,
+    "seconds": 5.66,
+    "rate": 3.5335689045936394,
+    "synth_s": 11.573919050999848,
+    "hypothesis": "What time does the train leave?",
+    "flags": [
+      "RUNAWAY"
+    ],
+    "path": "eval/results/bench/bench_oldprofile/run1_pure-EN_1.wav"
+  },
+  {
+    "run": 1,
+    "category": "pure-EN",
+    "i": 2,
+    "seconds": 3.5,
+    "rate": 7.428571428571429,
+    "synth_s": 4.500609983999766,
+    "hypothesis": "I'll meet you at 7.30 tomorrow.",
+    "flags": [],
+    "path": "eval/results/bench/bench_oldprofile/run1_pure-EN_2.wav"
+  },
+  {
+    "run": 1,
+    "category": "pure-EN",
+    "i": 3,
+    "seconds": 5.52,
+    "rate": 5.978260869565218,
+    "synth_s": 3.4883516669997334,
+    "hypothesis": "My friend, Priya is coming over this weekend.",
+    "flags": [],
+    "path": "eval/results/bench/bench_oldprofile/run1_pure-EN_3.wav"
+  },
+  {
+    "run": 1,
+    "category": "pure-EN",
+    "i": 4,
+    "seconds": 11.46,
+    "rate": 6.020942408376963,
+    "synth_s": 14.224893632000203,
+    "hypothesis": "After finishing the report, she grabbed her coat, locked out into the cold evening air.",
+    "flags": [],
+    "path": "eval/results/bench/bench_oldprofile/run1_pure-EN_4.wav"
+  },
+  {
+    "run": 1,
+    "category": "pure-EN",
+    "i": 5,
+    "seconds": 5.66,
+    "rate": 7.243816254416961,
+    "synth_s": 3.5024430999997094,
+    "hypothesis": "That's absolutely incredible. I can't believe it worked.",
+    "flags": [],
+    "path": "eval/results/bench/bench_oldprofile/run1_pure-EN_5.wav"
+  },
+  {
+    "run": 1,
+    "category": "code-mixed",
+    "i": 0,
+    "seconds": 3.52,
+    "rate": 7.670454545454546,
+    "synth_s": 2.3238209400001324,
+    "hypothesis": "Call office man meeting is 6 o'clock.",
+    "flags": [],
+    "path": "eval/results/bench/bench_oldprofile/run1_code-mixed_0.wav"
+  },
+  {
+    "run": 1,
+    "category": "code-mixed",
+    "i": 1,
+    "seconds": 4.12,
+    "rate": 8.980582524271844,
+    "synth_s": 2.772048516000268,
+    "hypothesis": "I build, I'll deployer dung. Tension not low.",
+    "flags": [],
+    "path": "eval/results/bench/bench_oldprofile/run1_code-mixed_1.wav"
+  },
+  {
+    "run": 1,
+    "category": "code-mixed",
+    "i": 2,
+    "seconds": 5.5,
+    "rate": 6.0,
+    "synth_s": 10.048098822000156,
+    "hypothesis": "Yeah, yeah, this schema a little change to make it.",
+    "flags": [],
+    "path": "eval/results/bench/bench_oldprofile/run1_code-mixed_2.wav"
+  },
+  {
+    "run": 1,
+    "category": "code-mixed",
+    "i": 3,
+    "seconds": 5.52,
+    "rate": 6.702898550724639,
+    "synth_s": 3.5078584379998574,
+    "hypothesis": "Vendor to talk to ASAP update I'll update down.",
+    "flags": [],
+    "path": "eval/results/bench/bench_oldprofile/run1_code-mixed_3.wav"
+  },
+  {
+    "run": 1,
+    "category": "code-mixed",
+    "i": 4,
+    "seconds": 5.4,
+    "rate": 7.4074074074074066,
+    "synth_s": 3.440697949999958,
+    "hypothesis": "Today's plan what is? movie Cheney at Ghaar Pahar-Pey-Hra-H-Kher-Pey-R-ha-ha-ha-ha-ha-ha-ha-ha-ha-ha-ha-ha-",
+    "flags": [
+      "REPEAT"
+    ],
+    "path": "eval/results/bench/bench_oldprofile/run1_code-mixed_4.wav"
+  },
+  {
+    "run": 1,
+    "category": "code-mixed",
+    "i": 5,
+    "seconds": 3.28,
+    "rate": 8.841463414634147,
+    "synth_s": 7.963878555000065,
+    "hypothesis": "Just a little time Batcha has. Then free-ho.",
+    "flags": [],
+    "path": "eval/results/bench/bench_oldprofile/run1_code-mixed_5.wav"
+  },
+  {
+    "run": 2,
+    "category": "pure-EN",
+    "i": 0,
+    "seconds": 3.64,
+    "rate": 4.670329670329671,
+    "synth_s": 2.568282545999864,
+    "hypothesis": "Hello, how are you?",
+    "flags": [],
+    "path": "eval/results/bench/bench_oldprofile/run2_pure-EN_0.wav"
+  },
+  {
+    "run": 2,
+    "category": "pure-EN",
+    "i": 1,
+    "seconds": 2.52,
+    "rate": 7.936507936507937,
+    "synth_s": 1.9427620430001298,
+    "hypothesis": "What time does the train leave?",
+    "flags": [],
+    "path": "eval/results/bench/bench_oldprofile/run2_pure-EN_1.wav"
+  },
+  {
+    "run": 2,
+    "category": "pure-EN",
+    "i": 2,
+    "seconds": 2.52,
+    "rate": 10.317460317460318,
+    "synth_s": 1.9192993700003171,
+    "hypothesis": "I'll meet you at 7.30 tomorrow.",
+    "flags": [],
+    "path": "eval/results/bench/bench_oldprofile/run2_pure-EN_2.wav"
+  },
+  {
+    "run": 2,
+    "category": "pure-EN",
+    "i": 3,
+    "seconds": 3.64,
+    "rate": 9.065934065934066,
+    "synth_s": 2.5105921209997177,
+    "hypothesis": "My friend Priya is coming over this weekend.",
+    "flags": [],
+    "path": "eval/results/bench/bench_oldprofile/run2_pure-EN_3.wav"
+  },
+  {
+    "run": 2,
+    "category": "pure-EN",
+    "i": 4,
+    "seconds": 9.1,
+    "rate": 7.582417582417583,
+    "synth_s": 5.748625240000365,
+    "hypothesis": "After finishing the report, she grabbed her coat, locked the door and walked out into the cold evening air.",
+    "flags": [],
+    "path": "eval/results/bench/bench_oldprofile/run2_pure-EN_4.wav"
+  },
+  {
+    "run": 2,
+    "category": "pure-EN",
+    "i": 5,
+    "seconds": 6.78,
+    "rate": 6.047197640117994,
+    "synth_s": 4.390394185999867,
+    "hypothesis": "That's absolutely incredible. I can't believe it worked.",
+    "flags": [],
+    "path": "eval/results/bench/bench_oldprofile/run2_pure-EN_5.wav"
+  },
+  {
+    "run": 2,
+    "category": "code-mixed",
+    "i": 0,
+    "seconds": 3.5,
+    "rate": 7.714285714285714,
+    "synth_s": 6.688503181999749,
+    "hypothesis": "All officemen meeting at 6 o'clock by day.",
+    "flags": [],
+    "path": "eval/results/bench/bench_oldprofile/run2_code-mixed_0.wav"
+  },
+  {
+    "run": 2,
+    "category": "code-mixed",
+    "i": 1,
+    "seconds": 3.18,
+    "rate": 11.635220125786162,
+    "synth_s": 2.144202732999929,
+    "hypothesis": "I will now deploy to dole. Tension not lo.",
+    "flags": [],
+    "path": "eval/results/bench/bench_oldprofile/run2_code-mixed_1.wav"
+  },
+  {
+    "run": 2,
+    "category": "code-mixed",
+    "i": 2,
+    "seconds": 4.04,
+    "rate": 8.168316831683168,
+    "synth_s": 8.633824371999708,
+    "hypothesis": "Yeah, he's scheme a little change Kareh, I'm gonna.",
+    "flags": [],
+    "path": "eval/results/bench/bench_oldprofile/run2_code-mixed_2.wav"
+  },
+  {
+    "run": 2,
+    "category": "code-mixed",
+    "i": 3,
+    "seconds": 5.38,
+    "rate": 6.877323420074349,
+    "synth_s": 3.500420530000156,
+    "hypothesis": "Vendos to talk to ASAP update I'll do it.",
+    "flags": [],
+    "path": "eval/results/bench/bench_oldprofile/run2_code-mixed_3.wav"
+  },
+  {
+    "run": 2,
+    "category": "code-mixed",
+    "i": 4,
+    "seconds": 6.08,
+    "rate": 6.578947368421052,
+    "synth_s": 3.8987216820000867,
+    "hypothesis": "Today's plan, what is? Movie, Chalely, or Ghaar Phae, or Ghaar Phee?",
+    "flags": [],
+    "path": "eval/results/bench/bench_oldprofile/run2_code-mixed_4.wav"
+  },
+  {
+    "run": 2,
+    "category": "code-mixed",
+    "i": 5,
+    "seconds": 3.52,
+    "rate": 8.238636363636363,
+    "synth_s": 2.52324811499966,
+    "hypothesis": "Just a little bit more than I have. Then free home.",
+    "flags": [],
+    "path": "eval/results/bench/bench_oldprofile/run2_code-mixed_5.wav"
+  }
+]
