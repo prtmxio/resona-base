@@ -15,3 +15,6 @@ build-backend = "uv_build"
 [tool.uv.sources]
 resona-base = { path = "../resona_base", editable = true }
 neutts = { path = "../resona_base/vendor/neutts-air", editable = true }
+
+[dependency-groups]
+dev = ["pytest>=8"]
