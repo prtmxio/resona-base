@@ -3337,6 +3337,7 @@ name = "resona-live"
 version = "0.0.1"
 source = { editable = "." }
 dependencies = [
+    { name = "numpy" },
     { name = "resona-base" },
 ]
 
@@ -3346,7 +3347,10 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "resona-base", editable = "../resona_base" }]
+requires-dist = [
+    { name = "numpy" },
+    { name = "resona-base", editable = "../resona_base" },
+]
 
 [package.metadata.requires-dev]
 dev = [{ name = "pytest", specifier = ">=8" }]
