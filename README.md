@@ -22,7 +22,7 @@ Built to run on a 4 GB consumer GPU (RTX 2050).
 | function | model | runtime | device |
 |---|---|---|---|
 | `is_turn_complete(audio, sr)` | Silero VAD → `pipecat-ai/smart-turn-v3` (int8 ONNX) | onnxruntime | CPU |
-| `transcribe(audio, sr, language=None)` | faster-whisper (`small` by default) | CTranslate2, int8 | CPU |
+| `transcribe(audio, sr, language=None)` | faster-whisper (`base` by default) | CTranslate2, int8 | CPU |
 | `generate(messages)` | Llama-3.2-3B-Instruct Q4_K_M by default | llama-cpp-python | GPU |
 | `enroll(ref_audio, ref_text, ref_language)` | NeuCodec encoder | PyTorch | CPU |
 | `synthesize(text, profile, language)` | NeuTTS Air backbone + NeuCodec decoder | llama.cpp + PyTorch | GPU + CPU |
@@ -32,21 +32,26 @@ generation is the hot loop. NeuCodec runs on the CPU: its w2v-BERT semantic enco
 about 2.3 GB in fp32 and doesn't fit next to the backbone in the 2050's ~3.7 GB of usable VRAM.
 
 ### How synthesis works
-1. **Enroll once.** The reference clip (mono 16 kHz) is trimmed of leading and trailing
-   silence (35 dB), capped at 12 s, and encoded to NeuCodec tokens. `VoiceProfile` stores
-   those tokens, the reference transcript, and its language (`.pt` file). There is no
-   per-call encoding.
+1. **Enroll once.** The reference clip (mono 16 kHz) is trimmed to the speech using that
+   recording's own noise floor (frames well above the 10th-percentile level are speech, so
+   it adapts to each mic and room), capped at 12 s, peak-normalized to 0.9, and encoded to
+   NeuCodec tokens. Normalizing matters because the model copies the reference's loudness.
+   `VoiceProfile` stores those tokens, the reference transcript, and its language (`.pt`
+   file). There is no per-call encoding.
 2. **Phonemize.**
    - `en-us`: espeak-ng.
    - `hi-romanized` (typed Hinglish): `HinglishPhonemizer` routes each word to Hindi or
      English. A Hindi word is mapped back to Devanagari through three steps: a hand table of
      ambiguous function words and texting contractions, then a 7,148-entry lexicon built
      from the training corpus and keyed by consonant skeleton (`karna`/`krna` → करना), then
-     transliteration rules. espeak `hi` then phonemizes the Devanagari. These are exactly the
+     transliteration rules. Digits become Hindi number words (6 → छह, 500 → पाँच सौ, up to
+     99,999). `scripts/audit_lexicon.py` lists which words in a text reach the weakest stages. espeak `hi` then phonemizes the Devanagari. These are exactly the
      phonemes the model was trained on.
 3. **Generate.** The prompt is `reference phonemes + target phonemes → reference codes`, and
    the backbone continues it with target speech tokens (`temperature=1.0`, `top_k=50`).
-4. **Draw guard.** The expected length is predicted from the phoneme count at 10 phonemes/s.
+4. **Draw guard.** The expected length is predicted from the phoneme count at the speaker's
+   own rate: reference phonemes per second of reference audio, clamped to 7-13 phonemes/s
+   (10 if there is no transcript).
    A draw is resampled (up to 3 attempts) if it is:
    - shorter than 0.7× expected (cut off),
    - longer than 1.8× expected (babble or repetition),
@@ -55,7 +60,8 @@ about 2.3 GB in fp32 and doesn't fit next to the backbone in the 2050's ~3.7 GB 
    Generation is hard-capped at 2.5× expected. If no draw passes, the closest-to-expected
    draw is returned; `ValueError` is raised only when every draw is empty or silent.
 5. **Decode.** NeuCodec turns the tokens into 24 kHz audio, and the Perth watermark is
-   applied. `synthesize()` yields one array per sentence.
+   applied. Each sentence is scaled down if its peak exceeds 0.95, so loud draws don't clip.
+   `synthesize()` yields one array per sentence.
 
 ---
 
@@ -146,10 +152,35 @@ about 0.05 as noise. Guard and sampling decisions used `scripts/bench_tts.py`, a
 benchmark that flags `EMPTY`, `CUT`, `RUNAWAY`, `REPEAT`, `EN_MISS` and `HI_MISS` per clip.
 
 ### Latency
-Measured on an RTX 2050 laptop, backbone on GPU, codec and ASR on CPU.
+Measured on an RTX 2050 laptop (4 GB): TTS backbone (Q8, 0.6 GB) and the LLM
+(Gemma-e2b Q4_K_M, 3.2 GB) on GPU, codec and ASR on CPU. `scripts/measure_latency.py` feeds
+recorded speech through the whole loop and reports the median time from end of speech to
+first audio (10 turns, models warm).
 
-| stage | measured |
-|---|---|
+| stage | v1 (distil-large-v3 ASR) | v1.1 (`base` ASR) |
+|---|---|---|
+| end-of-turn wait (0.8 s trailing silence + polling) | 1.05 s | 1.05 s |
+| turn check (Silero + Smart Turn) | 0.04 s | 0.05 s |
+| ASR (CPU int8) | 5.1 s | 0.58 s |
+| LLM, first sentence | 0.56 s | 0.18 s |
+| TTS, first sentence | 3.2 s | 2.8 s |
+| **end of speech to first audio (median)** | **10.3 s** | **4.6 s** |
+
+- **ASR was half the delay.** Whisper pads every clip to a 30 s window, so the large
+  encoder's cost is fixed per call: distil-large-v3 took ~5 s for a 2.5 s clip and for a
+  10 s clip alike, regardless of beam size. `base` takes ~0.5 s, and on the code-mixed test
+  clips it was not worse (6 clips, so indicative only). Whisper's Hinglish transcripts are
+  poor with every model tried, so little accuracy is lost. Override with `RESONA_ASR_PATH`.
+- **TTS is now 60% of the wait.** One sentence synthesizes at ~1.0x real-time (2.6 s of
+  audio in 2.8 s) with the backbone ~0.4 s and codec ~0.2 s per second of audio, and a guard
+  retry adds ~2 s (the 9.7 s worst case was a retry). `synthesize()` yields whole
+  sentences, so first audio waits for the first sentence. Chunk-level streaming belongs in
+  `resona_live`, whose frame pipeline streams naturally.
+- `scripts/run_harness.py` polls the mic every 0.2 s and plays sentence N while sentence
+  N+1 is generated, so replies have no synthesis gaps.
+- One-time loads: TTS ~5-25 s depending on disk cache, LLM ~2-9 s, ASR 0.3 s.
+
+---|---|
 | TTS model load (once) | ~8 s |
 | backbone generation | ~0.4 s per second of audio |
 | codec decode (CPU) | ~0.2 s per second of audio |
@@ -169,12 +200,13 @@ uv sync                 # Python 3.11 (pinned for llama-cpp-python CUDA wheels)
 ```
 
 Weights are kept in `models/` (gitignored). The TTS backbone defaults to
-`models/neutts-hinglish-v3-Q8_0.gguf`. NeuCodec, Smart Turn and Silero download on first use.
+`models/neutts-hinglish-v3-Q8_0.gguf`. NeuCodec, Smart Turn and Silero download on first use. Once everything is cached, set
+`HF_HUB_OFFLINE=1` so loads never wait on the network.
 
 | env var | default | purpose |
 |---|---|---|
 | `RESONA_BACKBONE_PATH` | `models/neutts-hinglish-v3-Q8_0.gguf` | TTS backbone (`models/neutts-air-Q4_0.gguf` = stock) |
-| `RESONA_ASR_PATH` | `small` | faster-whisper model name or local directory |
+| `RESONA_ASR_PATH` | `base` | faster-whisper model name or local directory |
 | `RESONA_ASR_LANGUAGE` | `en` | `auto` for detection, or a language code |
 | `RESONA_ASR_INITIAL_PROMPT` | empty | vocabulary hint for names and terms |
 | `RESONA_LLM_PATH` | Llama-3.2-3B-Instruct Q4_K_M (Hugging Face) | local GGUF for `generate()` |
@@ -210,6 +242,9 @@ but profiles made before 2026-11-11 should be re-enrolled.
 | `scripts/enroll_mic.py <name>` | record a reference from the mic and save `profiles/<name>.pt` |
 | `scripts/say.py --voice <name> --text ... [--language hi-romanized] [--save]` | speak text, with per-sentence timing |
 | `scripts/run_harness.py --voice <name>` | full sequential loop: mic → turn → ASR → LLM → TTS |
+| `scripts/measure_latency.py` | per-stage latency of the full loop on recorded speech |
+| `scripts/audit_lexicon.py [file]` | list words that reach the weakest Hinglish phonemizer stages |
+| `scripts/audio_device.py` | picks a working PortAudio device (falls back to `pulse`); override with `RESONA_AUDIO_DEVICE` |
 | `scripts/trim_profile.py <name>` | trim silence from an existing profile (backs it up) |
 | `scripts/show_phonemes.py` | print the Hinglish word routing and phonemes for the eval sentences |
 | `eval/run_eval.py --tag <t> --voices <name> [--save-audio]` | SIM / err / MOS table |
@@ -221,13 +256,16 @@ Corpus and training pipeline: `scripts/fetch_corpus.py` → `scripts/prepare_cor
 ---
 
 ## Known limitations
-- **Digits.** Phrases like "6 bje" are often dropped or garbled. Write numbers as words.
+- **Numbers.** Digits are read as Hindi number words in Hinglish mode (checked by ear on
+  one sentence). Times like `6:30`, decimals and numbers above 99,999 are not converted.
 - **Sampling errors.** A draw occasionally drops or slurs a word while still having the
   right length and volume, so the length guard can't see it.
 - **Prosody** leans read-aloud, inherited from read and lecture-style training speech.
 - **No pure-Hindi evaluation.** Only English and code-mixed are measured.
-- **Single-voice evaluation.** The results table uses one speaker.
-- **Latency.** First audio waits for the whole first sentence (see Latency).
+- **Narrow evaluation.** The results table uses one speaker, 6 sentences per category. The
+  3-run bench covers more draws but one voice; differences under ~0.05 are noise.
+- **Latency.** ~4.6 s from end of speech to first audio. First audio waits for the whole
+  first sentence; chunk-level streaming is planned in `resona_live` (see Latency).
 
 ## Layout
 ```

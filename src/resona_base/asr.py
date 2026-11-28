@@ -5,7 +5,10 @@ from faster_whisper import WhisperModel
 
 from .util import to_mono_16k
 
-_ASR_MODEL = os.environ.get("RESONA_ASR_PATH", "small")
+# "base" runs in ~0.5s per turn on CPU. distil-large-v3 took ~5s: Whisper pads
+# every clip to a 30s window, so the large encoder's cost is fixed per call,
+# and on these Hinglish clips it was no more accurate.
+_ASR_MODEL = os.environ.get("RESONA_ASR_PATH", "base")
 
 # "small" is multilingual and auto-detects language per call, but a 4-5s clip
 # with quiet leading/trailing audio gives it too little signal — it'll pin the

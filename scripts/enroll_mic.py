@@ -4,6 +4,7 @@ from pathlib import Path
 
 import sounddevice as sd
 
+from audio_device import select_audio_device
 from resona_base import enroll
 
 PROFILES_DIR = Path("profiles")
@@ -19,6 +20,7 @@ def main() -> None:
     parser.add_argument("--text", default=REF_TEXT, help="your own line to say -- casual, the way you talk")
     parser.add_argument("--language", default="en-us", choices=["en-us", "hi-romanized"], help="language of --text")
     args = parser.parse_args()
+    select_audio_device()
 
     print(f'Say this the way you would to a friend, not read-aloud:\n\n  "{args.text}"\n')
     input("Press Enter when ready...")

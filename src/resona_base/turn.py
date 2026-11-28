@@ -1,9 +1,10 @@
 import os
+from pathlib import Path
 
 import numpy as np
 import onnxruntime as ort
 import torch
-from huggingface_hub import hf_hub_download, list_repo_files
+from huggingface_hub import hf_hub_download, list_repo_files, snapshot_download
 from silero_vad import get_speech_timestamps, load_silero_vad
 from transformers import WhisperFeatureExtractor
 
@@ -34,7 +35,15 @@ def _resolve_smart_turn_onnx() -> str:
     # The exact filename isn't documented on the model card (an fp32 build
     # and a smaller int8 one both live in the repo); pick the int8 one at
     # runtime instead of hardcoding a guess that could 404.
-    files = [f for f in list_repo_files(_SMART_TURN_REPO) if f.endswith(".onnx")]
+    # Cache first: listing the repo is a network call that fails offline and
+    # stalls when the route to the hub is broken, for a file already on disk.
+    try:
+        root = Path(snapshot_download(_SMART_TURN_REPO, local_files_only=True))
+        files = sorted(str(f.relative_to(root)) for f in root.rglob("*.onnx"))
+    except Exception:
+        files = []
+    if not files:
+        files = [f for f in list_repo_files(_SMART_TURN_REPO) if f.endswith(".onnx")]
     quantized = [f for f in files if "int8" in f or "quant" in f]
     filename = quantized[0] if quantized else files[0]
     return hf_hub_download(_SMART_TURN_REPO, filename)

@@ -8,6 +8,7 @@ import numpy as np
 import sounddevice as sd
 import soundfile as sf
 
+from audio_device import select_audio_device
 from resona_base import VoiceProfile, synthesize
 from resona_base.tts import _get_tts
 from resona_base.util import split_sentences
@@ -36,6 +37,7 @@ def main() -> None:
     parser.add_argument("--language", default="en-us", choices=["en-us", "hi-romanized"])
     parser.add_argument("--save", action="store_true", help="also write wavs to say_output/")
     args = parser.parse_args()
+    select_audio_device()
 
     profile = VoiceProfile.load(PROFILES_DIR / f"{args.voice}.pt")
     if args.save:
