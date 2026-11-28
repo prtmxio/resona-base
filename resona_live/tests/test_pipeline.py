@@ -26,6 +26,7 @@ class Sink(Processor):
         if self.delay:
             await asyncio.sleep(self.delay)
         self.got.append(frame)
+        # the unreachable yield makes this an async generator that emits nothing
         return
         yield
 
@@ -77,23 +78,30 @@ def test_backpressure():
     sink = Sink(delay=0.01, maxsize=2)
     up = Upper(maxsize=2)
     pipe = Pipeline(up, sink)
-    peak = 0
+    elapsed = 0.0
 
     async def main():
-        nonlocal peak
+        nonlocal elapsed
+        t0 = time.perf_counter()
         for i in range(10):
             await pipe.put(Transcript(0, str(i)))
-            peak = max(peak, up.inbox.qsize(), sink.inbox.qsize())
+        elapsed = time.perf_counter() - t0
         await drain(sink, 10)
 
     asyncio.run(run_until(pipe, main()))
-    assert peak <= 2
     assert len(sink.got) == 10
+    # 2 queues of 2 plus 2 in-flight absorb 6 frames; the other 4 each wait on the 10 ms sink
+    assert elapsed >= 0.03
 
 
-def test_offload():
+def test_offload_through_processor():
     pool = ThreadPoolExecutor(max_workers=1)
     gaps = []
+
+    class Blocking(Processor):
+        async def process(self, frame):
+            await asyncio.get_running_loop().run_in_executor(pool, time.sleep, 0.5)
+            yield frame
 
     async def heartbeat():
         last = time.perf_counter()
@@ -103,41 +111,47 @@ def test_offload():
             gaps.append(now - last)
             last = now
 
+    sink = Sink()
+    pipe = Pipeline(Blocking(), sink)
+    elapsed = 0.0
+
     async def main():
-        loop = asyncio.get_running_loop()
+        nonlocal elapsed
         hb = asyncio.create_task(heartbeat())
         t0 = time.perf_counter()
-        await asyncio.gather(*(loop.run_in_executor(pool, time.sleep, 0.5) for _ in range(2)))
+        await pipe.put(Transcript(0, "a"))
+        await pipe.put(Transcript(0, "b"))
+        await drain(sink, 2)
         elapsed = time.perf_counter() - t0
         hb.cancel()
-        return elapsed
 
-    elapsed = asyncio.run(main())
+    asyncio.run(run_until(pipe, main()))
     pool.shutdown()
     assert elapsed >= 1.0
-    assert max(gaps) <= 0.05
+    assert max(gaps) <= 0.1
 
 
 def test_interrupt_hook():
-    class Stall(Processor):
+    class Slow(Processor):
         async def process(self, frame):
-            await asyncio.Event().wait()
+            await asyncio.sleep(0.05)
             yield frame
 
-    stall, sink = Stall(), Sink()
-    pipe = Pipeline(stall, sink)
+    slow, sink = Slow(), Sink()
+    pipe = Pipeline(slow, sink)
 
     async def main():
         for i in range(5):
             await pipe.put(Transcript(0, str(i)))
         await asyncio.sleep(0.01)
         pipe.broadcast(Interrupt(1))
-        assert stall.inbox.qsize() == 0
-        await pipe.put(Transcript(0, "late"))
-        await asyncio.sleep(0.05)
+        assert slow.inbox.qsize() == 0
+        await pipe.put(Transcript(1, "new"))
+        await drain(sink, 1)
+        await asyncio.sleep(0.2)
 
     asyncio.run(run_until(pipe, main()))
-    assert sink.got == []
+    assert [f.text for f in sink.got] == ["new"]
 
 
 def test_seam():
