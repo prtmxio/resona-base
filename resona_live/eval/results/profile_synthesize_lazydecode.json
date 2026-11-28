@@ -1,0 +1,546 @@
+{
+ "profiled": [
+  {
+   "words": 4,
+   "wall_s": 4.251874678999229,
+   "audio_s": 2.16,
+   "phonemize_s": 0.000770963,
+   "backbone_s": 3.7796487680000004,
+   "attempts": 3,
+   "codec_s": 0.44753492500000003,
+   "watermark_s": 0.023538269,
+   "tokens": 402,
+   "other_s": 0.0003817539992283514,
+   "bucket": 0
+  },
+  {
+   "words": 6,
+   "wall_s": 1.7939378000010038,
+   "audio_s": 1.98,
+   "phonemize_s": 0.0007239960000000001,
+   "backbone_s": 1.36262038,
+   "attempts": 2,
+   "codec_s": 0.408564935,
+   "watermark_s": 0.021689067000000003,
+   "tokens": 130,
+   "other_s": 0.00033942200100356423,
+   "bucket": 1
+  },
+  {
+   "words": 6,
+   "wall_s": 6.086588838999887,
+   "audio_s": 3.28,
+   "phonemize_s": 0.000774467,
+   "backbone_s": 5.416810577000001,
+   "attempts": 3,
+   "codec_s": 0.6331402500000001,
+   "watermark_s": 0.035508972,
+   "tokens": 590,
+   "other_s": 0.00035457299988639335,
+   "bucket": 2
+  },
+  {
+   "words": 6,
+   "wall_s": 5.007197676999567,
+   "audio_s": 3.54,
+   "phonemize_s": 0.000770272,
+   "backbone_s": 4.280693611,
+   "attempts": 2,
+   "codec_s": 0.68772745,
+   "watermark_s": 0.037624585,
+   "tokens": 477,
+   "other_s": 0.00038175899956804926,
+   "bucket": 3
+  },
+  {
+   "words": 4,
+   "wall_s": 2.256835919999503,
+   "audio_s": 1.4,
+   "phonemize_s": 0.0006954550000000001,
+   "backbone_s": 1.5351797040000001,
+   "attempts": 2,
+   "codec_s": 0.686924121,
+   "watermark_s": 0.033529688,
+   "tokens": 151,
+   "other_s": 0.0005069519995029026,
+   "bucket": 4
+  },
+  {
+   "words": 4,
+   "wall_s": 1.1672252240005037,
+   "audio_s": 1.52,
+   "phonemize_s": 0.0006232950000000001,
+   "backbone_s": 0.817825954,
+   "attempts": 1,
+   "codec_s": 0.331329241,
+   "watermark_s": 0.017132213,
+   "tokens": 78,
+   "other_s": 0.0003145210005035537,
+   "bucket": 5
+  },
+  {
+   "words": 4,
+   "wall_s": 1.5254020079992188,
+   "audio_s": 1.5,
+   "phonemize_s": 0.000709139,
+   "backbone_s": 1.161223644,
+   "attempts": 2,
+   "codec_s": 0.346104691,
+   "watermark_s": 0.017008528000000002,
+   "tokens": 105,
+   "other_s": 0.0003560059992184783,
+   "bucket": 6
+  },
+  {
+   "words": 10,
+   "wall_s": 4.19846618000156,
+   "audio_s": 4.44,
+   "phonemize_s": 0.000943226,
+   "backbone_s": 3.297004476,
+   "attempts": 2,
+   "codec_s": 0.8512757430000001,
+   "watermark_s": 0.048884122,
+   "tokens": 353,
+   "other_s": 0.0003586130015600375,
+   "bucket": 7
+  },
+  {
+   "words": 10,
+   "wall_s": 6.299253135000981,
+   "audio_s": 6.92,
+   "phonemize_s": 0.000821249,
+   "backbone_s": 4.941245472,
+   "attempts": 2,
+   "codec_s": 1.276276082,
+   "watermark_s": 0.080521641,
+   "tokens": 555,
+   "other_s": 0.0003886910009809341,
+   "bucket": 8
+  },
+  {
+   "words": 6,
+   "wall_s": 1.7500335120003,
+   "audio_s": 2.54,
+   "phonemize_s": 0.0007186100000000001,
+   "backbone_s": 1.2512025850000001,
+   "attempts": 1,
+   "codec_s": 0.47098970900000003,
+   "watermark_s": 0.026773920000000003,
+   "tokens": 129,
+   "other_s": 0.00034868800029985714,
+   "bucket": 9
+  },
+  {
+   "words": 10,
+   "wall_s": 3.7997136440008035,
+   "audio_s": 3.3,
+   "phonemize_s": 0.0008007590000000001,
+   "backbone_s": 3.1275858280000004,
+   "attempts": 3,
+   "codec_s": 0.6355345050000001,
+   "watermark_s": 0.035371994000000004,
+   "tokens": 325,
+   "other_s": 0.0004205580008029841,
+   "bucket": 10
+  },
+  {
+   "words": 10,
+   "wall_s": 3.1750746309990063,
+   "audio_s": 4.7,
+   "phonemize_s": 0.0008968200000000001,
+   "backbone_s": 2.205995311,
+   "attempts": 1,
+   "codec_s": 0.914251471,
+   "watermark_s": 0.053572177000000006,
+   "tokens": 237,
+   "other_s": 0.0003588519990063155,
+   "bucket": 11
+  },
+  {
+   "words": 10,
+   "wall_s": 4.181335901001148,
+   "audio_s": 3.52,
+   "phonemize_s": 0.0008905800000000001,
+   "backbone_s": 3.440678988,
+   "attempts": 3,
+   "codec_s": 0.701947881,
+   "watermark_s": 0.037281281,
+   "tokens": 362,
+   "other_s": 0.000537171001147918,
+   "bucket": 12
+  },
+  {
+   "words": 4,
+   "wall_s": 1.51309232100175,
+   "audio_s": 1.54,
+   "phonemize_s": 0.0007104790000000001,
+   "backbone_s": 1.182554986,
+   "attempts": 2,
+   "codec_s": 0.3124137,
+   "watermark_s": 0.017084204000000002,
+   "tokens": 109,
+   "other_s": 0.00032895200174976047,
+   "bucket": 13
+  },
+  {
+   "words": 6,
+   "wall_s": 11.947719802001302,
+   "audio_s": 6.9,
+   "phonemize_s": 0.0007215240000000001,
+   "backbone_s": 9.232647002,
+   "attempts": 3,
+   "codec_s": 2.56108255,
+   "watermark_s": 0.15252769100000002,
+   "tokens": 1035,
+   "other_s": 0.0007410350013028477,
+   "bucket": 14
+  },
+  {
+   "words": 4,
+   "wall_s": 3.4153019830009725,
+   "audio_s": 0.56,
+   "phonemize_s": 0.000736533,
+   "backbone_s": 3.213232074,
+   "attempts": 3,
+   "codec_s": 0.19328415000000002,
+   "watermark_s": 0.007725284000000001,
+   "tokens": 322,
+   "other_s": 0.0003239420009721883,
+   "bucket": 15
+  },
+  {
+   "words": 10,
+   "wall_s": 2.3630257780005195,
+   "audio_s": 3.52,
+   "phonemize_s": 0.000845467,
+   "backbone_s": 1.6809678380000002,
+   "attempts": 1,
+   "codec_s": 0.643781844,
+   "watermark_s": 0.037091217,
+   "tokens": 178,
+   "other_s": 0.0003394120005193457,
+   "bucket": 16
+  },
+  {
+   "words": 4,
+   "wall_s": 1.7896180899988394,
+   "audio_s": 2.54,
+   "phonemize_s": 0.000729199,
+   "backbone_s": 1.249725398,
+   "attempts": 1,
+   "codec_s": 0.508999631,
+   "watermark_s": 0.029800485,
+   "tokens": 129,
+   "other_s": 0.0003633769988393709,
+   "bucket": 17
+  },
+  {
+   "words": 6,
+   "wall_s": 1.770534448000035,
+   "audio_s": 2.52,
+   "phonemize_s": 0.000731587,
+   "backbone_s": 1.2464263050000002,
+   "attempts": 1,
+   "codec_s": 0.49574133000000004,
+   "watermark_s": 0.027324222000000002,
+   "tokens": 128,
+   "other_s": 0.0003110040000346981,
+   "bucket": 18
+  },
+  {
+   "words": 10,
+   "wall_s": 3.7937438050012133,
+   "audio_s": 3.26,
+   "phonemize_s": 0.0008842640000000001,
+   "backbone_s": 3.1108162270000004,
+   "attempts": 3,
+   "codec_s": 0.646616619,
+   "watermark_s": 0.035062692,
+   "tokens": 324,
+   "other_s": 0.0003640030012128648,
+   "bucket": 19
+  },
+  {
+   "words": 4,
+   "wall_s": 1.7564301839993277,
+   "audio_s": 2.52,
+   "phonemize_s": 0.0007159050000000001,
+   "backbone_s": 1.24099786,
+   "attempts": 1,
+   "codec_s": 0.48746112700000005,
+   "watermark_s": 0.026940545000000003,
+   "tokens": 128,
+   "other_s": 0.00031474699932765304,
+   "bucket": 20
+  },
+  {
+   "words": 10,
+   "wall_s": 6.432976406000307,
+   "audio_s": 4.5,
+   "phonemize_s": 0.000883063,
+   "backbone_s": 5.535116815,
+   "attempts": 3,
+   "codec_s": 0.847566813,
+   "watermark_s": 0.049006543,
+   "tokens": 608,
+   "other_s": 0.0004031720003068173,
+   "bucket": 21
+  },
+  {
+   "words": 6,
+   "wall_s": 7.8569391170003655,
+   "audio_s": 2.52,
+   "phonemize_s": 0.000720914,
+   "backbone_s": 7.354247512000001,
+   "attempts": 3,
+   "codec_s": 0.474431833,
+   "watermark_s": 0.027150246000000003,
+   "tokens": 818,
+   "other_s": 0.00038861200036510724,
+   "bucket": 22
+  },
+  {
+   "words": 6,
+   "wall_s": 8.927895282999089,
+   "audio_s": 4.54,
+   "phonemize_s": 0.000750482,
+   "backbone_s": 8.00131121,
+   "attempts": 3,
+   "codec_s": 0.869216792,
+   "watermark_s": 0.056159334000000005,
+   "tokens": 900,
+   "other_s": 0.00045746499908716487,
+   "bucket": 23
+  },
+  {
+   "words": 4,
+   "wall_s": 2.185595287999604,
+   "audio_s": 1.96,
+   "phonemize_s": 0.000738529,
+   "backbone_s": 1.694145457,
+   "attempts": 3,
+   "codec_s": 0.46536184900000005,
+   "watermark_s": 0.024981124,
+   "tokens": 159,
+   "other_s": 0.0003683289996039285,
+   "bucket": 24
+  },
+  {
+   "words": 4,
+   "wall_s": 3.2846910309999657,
+   "audio_s": 0.54,
+   "phonemize_s": 0.0007999200000000001,
+   "backbone_s": 3.091643892,
+   "attempts": 3,
+   "codec_s": 0.18460915900000002,
+   "watermark_s": 0.007271634000000001,
+   "tokens": 320,
+   "other_s": 0.00036642599996605796,
+   "bucket": 25
+  },
+  {
+   "words": 6,
+   "wall_s": 8.77572946699911,
+   "audio_s": 3.54,
+   "phonemize_s": 0.000731641,
+   "backbone_s": 8.073272261,
+   "attempts": 3,
+   "codec_s": 0.662802656,
+   "watermark_s": 0.038541249,
+   "tokens": 903,
+   "other_s": 0.0003816599991104397,
+   "bucket": 26
+  },
+  {
+   "words": 10,
+   "wall_s": 2.4673522930006584,
+   "audio_s": 3.6,
+   "phonemize_s": 0.000799357,
+   "backbone_s": 1.7097017790000002,
+   "attempts": 1,
+   "codec_s": 0.716637461,
+   "watermark_s": 0.039854713,
+   "tokens": 182,
+   "other_s": 0.0003589830006580641,
+   "bucket": 27
+  },
+  {
+   "words": 6,
+   "wall_s": 1.7671879089994036,
+   "audio_s": 2.54,
+   "phonemize_s": 0.0008181110000000001,
+   "backbone_s": 1.2557959010000002,
+   "attempts": 1,
+   "codec_s": 0.48292308700000003,
+   "watermark_s": 0.027286107,
+   "tokens": 129,
+   "other_s": 0.0003647029994033879,
+   "bucket": 28
+  },
+  {
+   "words": 10,
+   "wall_s": 5.519900872999642,
+   "audio_s": 8.3,
+   "phonemize_s": 0.0008895680000000001,
+   "backbone_s": 3.7721321270000003,
+   "attempts": 1,
+   "codec_s": 1.6533011700000002,
+   "watermark_s": 0.093105198,
+   "tokens": 417,
+   "other_s": 0.00047280999964183223,
+   "bucket": 29
+  }
+ ],
+ "unprofiled": [
+  {
+   "words": 4,
+   "wall_s": 1.5109772800005885,
+   "audio_s": 1.92
+  },
+  {
+   "words": 6,
+   "wall_s": 1.808855801999016,
+   "audio_s": 2.56
+  },
+  {
+   "words": 6,
+   "wall_s": 7.663343669999449,
+   "audio_s": 3.84
+  },
+  {
+   "words": 6,
+   "wall_s": 2.332221982000192,
+   "audio_s": 3.54
+  },
+  {
+   "words": 4,
+   "wall_s": 1.1645435679984075,
+   "audio_s": 1.52
+  },
+  {
+   "words": 4,
+   "wall_s": 1.3961533020010393,
+   "audio_s": 1.9
+  },
+  {
+   "words": 4,
+   "wall_s": 1.4628096549986367,
+   "audio_s": 2.02
+  },
+  {
+   "words": 10,
+   "wall_s": 6.772572746000151,
+   "audio_s": 10.36
+  },
+  {
+   "words": 10,
+   "wall_s": 3.012451697999495,
+   "audio_s": 4.4
+  },
+  {
+   "words": 6,
+   "wall_s": 3.1817432589996315,
+   "audio_s": 4.1
+  },
+  {
+   "words": 10,
+   "wall_s": 13.364572077000048,
+   "audio_s": 2.54
+  },
+  {
+   "words": 10,
+   "wall_s": 4.912350909000452,
+   "audio_s": 4.92
+  },
+  {
+   "words": 10,
+   "wall_s": 3.7410065149997536,
+   "audio_s": 3.54
+  },
+  {
+   "words": 4,
+   "wall_s": 3.902313367998431,
+   "audio_s": 2.12
+  },
+  {
+   "words": 6,
+   "wall_s": 7.921462079999401,
+   "audio_s": 2.54
+  },
+  {
+   "words": 4,
+   "wall_s": 1.0425989210016269,
+   "audio_s": 1.28
+  },
+  {
+   "words": 10,
+   "wall_s": 2.817106160999174,
+   "audio_s": 4.12
+  },
+  {
+   "words": 4,
+   "wall_s": 1.7869163510004,
+   "audio_s": 2.52
+  },
+  {
+   "words": 6,
+   "wall_s": 5.356534384000042,
+   "audio_s": 3.08
+  },
+  {
+   "words": 10,
+   "wall_s": 8.105416999000226,
+   "audio_s": 2.92
+  },
+  {
+   "words": 4,
+   "wall_s": 1.5590442250013439,
+   "audio_s": 1.54
+  },
+  {
+   "words": 10,
+   "wall_s": 3.6780460240006505,
+   "audio_s": 5.52
+  },
+  {
+   "words": 6,
+   "wall_s": 1.928939855999488,
+   "audio_s": 2.74
+  },
+  {
+   "words": 6,
+   "wall_s": 8.517071598000257,
+   "audio_s": 6.9
+  },
+  {
+   "words": 4,
+   "wall_s": 1.2417385160006233,
+   "audio_s": 1.52
+  },
+  {
+   "words": 4,
+   "wall_s": 1.2755969339996227,
+   "audio_s": 1.66
+  },
+  {
+   "words": 6,
+   "wall_s": 5.350431671000479,
+   "audio_s": 3.06
+  },
+  {
+   "words": 10,
+   "wall_s": 8.125246318999416,
+   "audio_s": 3.54
+  },
+  {
+   "words": 6,
+   "wall_s": 1.5236608600007457,
+   "audio_s": 2.08
+  },
+  {
+   "words": 10,
+   "wall_s": 3.7009082090007723,
+   "audio_s": 5.54
+  }
+ ]
+}
