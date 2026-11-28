@@ -1,11 +1,15 @@
-# resona_base
+# Resona
+
+This repo holds two parts: `resona_base/` (the speech engine, v1.1, described below) and `resona_live/` (the real-time runtime, in progress).
+
+## resona_base
 
 Offline speech engine for Resona: turn detection, speech recognition, a streaming LLM, and
 voice-cloned TTS with a NeuTTS Air backbone fine-tuned for Hinglish (code-mixed Hindi–English).
 Built to run on a 4 GB consumer GPU (RTX 2050).
 
 `resona_base` is the model layer. It exposes five functions and a `VoiceProfile` type.
-`resona_live` (a separate repo) builds the real-time, interruptible runtime on top of them.
+`resona_live` (the next folder in this repo) builds the real-time, interruptible runtime on top of them.
 
 ---
 
@@ -196,6 +200,7 @@ milestone (v1.1).
 ## Setup
 
 ```bash
+cd resona_base          # all commands below run from this folder
 uv sync                 # Python 3.11 (pinned for llama-cpp-python CUDA wheels)
 ```
 
