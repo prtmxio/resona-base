@@ -238,30 +238,36 @@ def _speak(
     expected = max(1.0, _phoneme_count(phones) / rate * _CODES_PER_S)
     max_codes = min(tts.max_context, int(_HARD_CAP_RATIO * expected) + _CODES_PER_S)
     min_ratio = _MIN_LENGTH_RATIO.get(language, 0.5)
-    best_key, best_wav = None, None
-    for _ in range(_MAX_ATTEMPTS):
+    candidates = []
+    for attempt in range(_MAX_ATTEMPTS):
         codes = _generate(tts, phones, profile.ref_codes, ref_phones, max_codes)
         if not codes:
+            continue
+        ratio = len(codes) / expected
+        if not min_ratio <= ratio <= _MAX_LENGTH_RATIO:
+            # Length is known from the token count, so decoding waits until
+            # this draw is actually the best one left.
+            candidates.append(((False, -1.0, -abs(ratio - 1)), attempt, codes, None))
             continue
         wav = _decode(tts, codes)
         # A draw of the right length can still be near-silent codec noise:
         # measured peaks 0.016-0.026 for those vs >=0.38 for every real clip.
         if np.abs(wav).max() < _SILENT_PEAK:
             continue
-        ratio = len(codes) / expected
-        length_ok = min_ratio <= ratio <= _MAX_LENGTH_RATIO
-        score = _content_score(tts, sentence, language, wav) if (_VERIFY and length_ok) else None
-        ok = length_ok and (score is None or score >= _PASS_SCORE.get(language, 0.8))
-        # Prefer passing draws, then the most words heard, then the length
-        # closest to expected.
-        key = (ok, (1.0 if score is None else score) if length_ok else -1.0, -abs(ratio - 1))
-        if best_key is None or key > best_key:
-            best_key, best_wav = key, wav
+        score = _content_score(tts, sentence, language, wav) if _VERIFY else None
+        ok = score is None or score >= _PASS_SCORE.get(language, 0.8)
         if ok:
-            break
-    if best_wav is None:
-        raise ValueError("No valid speech tokens found in the output.")
-    return best_wav
+            return wav
+        candidates.append(((False, score, -abs(ratio - 1)), attempt, None, wav))
+    # Prefer passing draws, then the most words heard, then the length
+    # closest to expected; earlier attempts win ties.
+    for _, _, codes, wav in sorted(candidates, key=lambda c: (c[0], -c[1]), reverse=True):
+        if wav is None:
+            wav = _decode(tts, codes)
+            if np.abs(wav).max() < _SILENT_PEAK:
+                continue
+        return wav
+    raise ValueError("No valid speech tokens found in the output.")
 
 
 def _limit_peak(wav: np.ndarray) -> np.ndarray:
