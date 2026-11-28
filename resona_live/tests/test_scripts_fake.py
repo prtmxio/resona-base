@@ -5,6 +5,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import numpy as np
+
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 
 
@@ -37,9 +39,10 @@ def test_run_l1_fake(tmp_path):
     data = run_fake("run_l1.py", tmp_path, "--repeats", "1", "--target-chars", "30")
     assert set(data["aggregate"]) == {"sentence", "chunk"}
     for mode, turns in data["turns"].items():
-        assert turns and all(t["ttfa_ms"] is not None and t["stages_ms"] for t in turns)
+        assert turns and all(t["post_turn_ms"] is not None and t["ttfa_ms"] is not None and t["stages_ms"] for t in turns)
         assert all("gaps_ms" in t and "gap_kinds" in t for t in turns)
     assert data["aggregate"]["chunk"]["chunks_per_reply_median"] > data["aggregate"]["sentence"]["chunks_per_reply_median"]
+    assert not any(t["capped"] for turns in data["turns"].values() for t in turns)
     assert any(t["gaps_ms"] for turns in data["turns"].values() for t in turns)
 
 
@@ -81,17 +84,57 @@ def test_turn_row_flags_negative_wait():
 
 def test_ttfa_target_selection():
     m = load_script("run_l1")
-    assert m.ttfa_targets((0.557, [0.3, 0.7])) == [3600]
-    assert m.ttfa_targets((0.3, [0.2, 0.4])) == [3300]
-    assert m.ttfa_targets(None) == [3300, 3600]
+    assert m.ttfa_targets((0.557, [0.3, 0.7])) == [2700]
+    assert m.ttfa_targets((0.3, [0.2, 0.4])) == [2400]
+    assert m.ttfa_targets(None) == [2400, 2700]
 
 
 def test_paired_diffs_and_order():
     m = load_script("run_l1")
-    rows = [{"mode": "sentence", "turn": 0, "rep": 0, "ttfa_ms": 3000.0}, {"mode": "chunk", "turn": 0, "rep": 0, "ttfa_ms": 2000.0},
-            {"mode": "sentence", "turn": 0, "rep": 1, "ttfa_ms": 3100.0}, {"mode": "chunk", "turn": 0, "rep": 1, "ttfa_ms": 2300.0},
-            {"mode": "sentence", "turn": 1, "rep": 0, "ttfa_ms": 3000.0}]
+    rows = [{"mode": "sentence", "turn": 0, "rep": 0, "post_turn_ms": 3000.0}, {"mode": "chunk", "turn": 0, "rep": 0, "post_turn_ms": 2000.0},
+            {"mode": "sentence", "turn": 0, "rep": 1, "post_turn_ms": 3100.0}, {"mode": "chunk", "turn": 0, "rep": 1, "post_turn_ms": 2300.0},
+            {"mode": "sentence", "turn": 1, "rep": 0, "post_turn_ms": 3000.0}]
     assert m.paired_diffs(rows) == [-1000.0, -800.0]
     assert m.bootstrap_median_ci([-1000.0, -800.0]) == m.bootstrap_median_ci([-1000.0, -800.0])
     assert m.mode_order(["sentence", "chunk"], 0) == ["sentence", "chunk"]
     assert m.mode_order(["sentence", "chunk"], 1) == ["chunk", "sentence"]
+
+
+def test_turn_row_post_turn_and_capped():
+    m = load_script("run_l1")
+    reply = {"first_audio": 6.0, "gaps_ms": [], "n_gaps": 0, "underflows": 0}
+
+    def ev(t_turn, samples):
+        return [(1.0, "speech_end", 0, None), (t_turn, "turn_end", 0, samples), (t_turn + 0.1, "transcript", 0, "hi"),
+                (t_turn + 0.2, "llm_text", 0, "x"), (t_turn + 0.3, "tts_audio", 0, 5)]
+
+    row = m.turn_row("chunk", 0, ev(5.0, 3 * 16000), reply)
+    assert not row["capped"] and row["post_turn_ms"] == 1000.0 and row["wait_ms"] == 4000.0 and row["ttfa_ms"] == 5000.0
+    assert m.turn_row("chunk", 0, ev(5.0, 20 * 16000), reply)["capped"]
+    assert m.turn_row("chunk", 0, ev(21.0, None), {**reply, "first_audio": 22.0})["capped"]
+
+
+def test_aggregate_excludes_capped_from_wait_and_ttfa():
+    m = load_script("run_l1")
+
+    def row(capped, wait, post):
+        stages = {"wait": wait, "asr": 1.0, "llm": 2.0, "tts": 3.0, "output": 4.0}
+        return {"capped": capped, "wait_ms": wait, "post_turn_ms": post, "ttfa_ms": wait + post, "stages_ms": stages,
+                "n_chunks": 1, "n_gaps": 0, "gaps_ms": [], "gap_kinds": [], "underflows": 0, "tts_failures": 0}
+
+    agg = m.aggregate([row(False, 1000.0, 3000.0), row(False, 2000.0, 4000.0), row(True, 20000.0, 5000.0)])
+    assert agg["capped"] == 1 and agg["uncapped_n"] == 2
+    assert agg["post_turn_median"] == 4000.0 and agg["post_turn_min"] == 3000.0 and agg["post_turn_max"] == 5000.0
+    assert agg["uncapped_wait_median_ms"] == 1500.0 and agg["uncapped_ttfa_median_ms"] == 5000.0
+    assert agg["uncapped_post_turn_median_ms"] == 3500.0
+    assert "wait" not in agg["stage_median_ms"]
+
+
+def test_aggregate_all_capped_does_not_raise():
+    m = load_script("run_l1")
+    stages = {"wait": 1.0, "asr": 1.0, "llm": 2.0, "tts": 3.0, "output": 4.0}
+    capped = {"capped": True, "wait_ms": 20000.0, "post_turn_ms": 5000.0, "ttfa_ms": 25000.0, "stages_ms": stages,
+              "n_chunks": 1, "n_gaps": 0, "gaps_ms": [], "gap_kinds": [], "underflows": 0, "tts_failures": 0}
+    agg = m.aggregate([capped, dict(capped)])
+    assert agg["uncapped_n"] == 0 and agg["capped"] == 2
+    assert np.isnan(agg["uncapped_wait_median_ms"]) and np.isnan(agg["uncapped_post_turn_median_ms"])

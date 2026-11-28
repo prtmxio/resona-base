@@ -18,7 +18,7 @@ from resona_live.processors.llm import LLM
 from resona_live.processors.source import BLOCK, ClipSource
 from resona_live.processors.speaker import MIN_GAP, SimSpeaker, Speaker
 from resona_live.processors.tts import TTS
-from resona_live.processors.turn import Turn
+from resona_live.processors.turn import MAX_S, Turn
 
 ROOT = Path(__file__).resolve().parents[1]
 REFS_DIR = ROOT.parent / "resona_base" / "eval" / "refs" / "pritam"
@@ -26,7 +26,8 @@ PROFILES_DIR = ROOT.parent / "resona_base" / "profiles"
 RESULTS_DIR = ROOT / "eval" / "results"
 DEFAULT_CLIPS = [f"pure-EN_{i}" for i in range(5)]
 SPEECH_RMS = 0.01
-BASELINE_MS = 4270
+BASELINE_MS = 3374
+MODELLED_WAIT_MS = 900
 REPLY_TIMEOUT_S = 90
 FIT_PATH = RESULTS_DIR / "bench_tts_chunks.json"
 OVERHEAD_SPLIT_S = 0.4
@@ -142,7 +143,14 @@ async def run_once(mode, clips, pools, fns, profile, args) -> list[dict]:
             state["block"] += 1
 
     tap(src, on_source)
-    tap(turn, lambda f: add("turn_end", f.turn) if isinstance(f, TurnEnd) else None)
+    turn_done = asyncio.Event()
+
+    def on_turn(frame):
+        if isinstance(frame, TurnEnd):
+            add("turn_end", frame.turn, len(frame.samples))
+            turn_done.set()
+
+    tap(turn, on_turn)
     tap(asr, lambda f: add("transcript", f.turn, f.text) if isinstance(f, Transcript) else None)
     tap(llm, lambda f: add("llm_text", f.turn, f.text) if isinstance(f, LLMText) else None)
     tap(tts, lambda f: add("tts_audio", f.turn, len(f.samples)) if isinstance(f, TTSAudio) else None)
@@ -189,7 +197,8 @@ async def run_once(mode, clips, pools, fns, profile, args) -> list[dict]:
         for i, clip in enumerate(clips):
             llm.messages = []
             state.update(block=0, end_block=speech_end_block(clip), n_audio=0)
-            await src.play(clip)
+            turn_done.clear()
+            await src.play(clip, until=turn_done)
             deadline = time.perf_counter() + REPLY_TIMEOUT_S
             while len(speaker.replies) <= i:
                 if task.done():
@@ -213,8 +222,11 @@ def turn_row(mode: str, turn: int, events: list[tuple], reply: dict) -> dict:
 
     t_speech, t_turn, t_asr, t_llm, t_tts = (first(n) for n in ("speech_end", "turn_end", "transcript", "llm_text", "tts_audio"))
     t_audio = reply["first_audio"]
+    turn_samples = next((info for _, n, _, info in ev if n == "turn_end"), None)
     stamps = [t_speech, t_turn, t_asr, t_llm, t_tts, t_audio]
     stages = None
+    wait_ms = (t_turn - t_speech) * 1000 if t_turn is not None and t_speech is not None else None
+    capped = bool((turn_samples or 0) >= MAX_S * MIC_SR or (wait_ms or 0) >= MAX_S * 1000 - BLOCK / MIC_SR * 1000)
     if all(s is not None for s in stamps):
         stages = {k: (b - a) * 1000 for k, a, b in
                   zip(("wait", "asr", "llm", "tts", "output"), stamps, stamps[1:])}
@@ -234,6 +246,9 @@ def turn_row(mode: str, turn: int, events: list[tuple], reply: dict) -> dict:
         "heard": heard, "heard_chars": len(heard), "heard_words": len(heard.split()),
         "first_sentence_chars": len(first_sentence), "first_sentence_words": len(first_sentence.split()),
         "n_sentences": len(sentences), "early_turn_end": bool(stages and stages["wait"] < 0), "truncated": False,
+        "capped": capped,
+        "post_turn_ms": (t_audio - t_turn) * 1000 if t_audio is not None and t_turn is not None else None,
+        "wait_ms": wait_ms,
         "ttfa_ms": (t_audio - t_speech) * 1000 if t_audio is not None and t_speech is not None else None,
         "stages_ms": stages,
         "chunk_chars": [len(p) for p in pieces], "n_chunks": len(pieces),
@@ -255,7 +270,7 @@ def bootstrap_median_ci(values: list[float]) -> tuple[float, float]:
 
 
 def paired_diffs(rows: list[dict]) -> list[float]:
-    by = {(r["mode"], r["turn"], r["rep"]): r["ttfa_ms"] for r in rows if r["ttfa_ms"] is not None}
+    by = {(r["mode"], r["turn"], r["rep"]): r["post_turn_ms"] for r in rows if r["post_turn_ms"] is not None}
     keys = sorted({(t, rep) for m, t, rep in by if m == "chunk"})
     return [by[("chunk", t, rep)] - by[("sentence", t, rep)] for t, rep in keys if ("sentence", t, rep) in by]
 
@@ -277,8 +292,8 @@ def fixed_overhead() -> tuple[float, list[float]] | None:
 
 def ttfa_targets(fit: tuple[float, list[float]] | None) -> list[int]:
     if fit is None:
-        return [3300, 3600]
-    return [3600 if fit[0] > OVERHEAD_SPLIT_S else 3300]
+        return [2400, 2700]
+    return [2700 if fit[0] > OVERHEAD_SPLIT_S else 2400]
 
 
 def pct(values: list[float], qs=(25, 50, 75)) -> list[float]:
@@ -286,16 +301,21 @@ def pct(values: list[float], qs=(25, 50, 75)) -> list[float]:
 
 
 def aggregate(rows: list[dict]) -> dict:
-    ok = [r for r in rows if r["ttfa_ms"] is not None]
-    ttfa = [r["ttfa_ms"] for r in ok]
+    ok = [r for r in rows if r["post_turn_ms"] is not None]
+    post = [r["post_turn_ms"] for r in ok]
+    uncapped = [r for r in rows if not r["capped"]]
+    waits = [r["wait_ms"] for r in uncapped if r["wait_ms"] is not None]
+    ttfas = [r["ttfa_ms"] for r in uncapped if r["ttfa_ms"] is not None]
     gaps = [g for r in rows for g in r["gaps_ms"]]
-    q1, med, q3 = pct(ttfa)
-    stages = {k: float(np.median([r["stages_ms"][k] for r in ok if r["stages_ms"]]))
-              for k in ("wait", "asr", "llm", "tts", "output") if any(r["stages_ms"] for r in ok)}
+    q1, med, q3 = pct(post)
+    staged = [r["stages_ms"] for r in ok if r["stages_ms"]]
+    stages = {k: float(np.median([st[k] for st in staged])) for k in ("asr", "llm", "tts", "output")} if staged else {}
     return {
-        "turns": len(rows), "turns_with_audio": len(ok),
-        "ttfa_median": med, "ttfa_iqr": q3 - q1, "ttfa_min": min(ttfa, default=float("nan")),
-        "ttfa_max": max(ttfa, default=float("nan")), "stage_median_ms": stages,
+        "turns": len(rows), "turns_with_audio": len(ok), "capped": sum(r["capped"] for r in rows),
+        "post_turn_median": med, "post_turn_iqr": q3 - q1, "post_turn_min": min(post, default=float("nan")),
+        "post_turn_max": max(post, default=float("nan")), "stage_median_ms": stages,
+        "uncapped_wait_median_ms": pct(waits)[1], "uncapped_ttfa_median_ms": pct(ttfas)[1], "uncapped_n": len(uncapped),
+        "uncapped_post_turn_median_ms": pct([r["post_turn_ms"] for r in uncapped if r["post_turn_ms"] is not None])[1],
         "chunks_per_reply_median": float(np.median([r["n_chunks"] for r in rows])),
         "gaps_per_turn_median": float(np.median([r["n_gaps"] for r in rows])),
         "gap_median_ms": pct(gaps)[1] if gaps else 0.0, "gap_p90_ms": pct(gaps, (90,))[0] if gaps else 0.0, "gap_max_ms": max(gaps, default=0.0),
@@ -315,9 +335,9 @@ def dod_lines(agg: dict, targets: list[int]) -> list[str]:
     lines = []
     if c and s:
         for t in targets:
-            lines.append(line(f"chunk median ttfa {c['ttfa_median']:.0f} ms <= {t}", c["ttfa_median"] <= t))
-        lines.append(line(f"chunk {s['ttfa_median'] - c['ttfa_median']:.0f} ms below sentence (>= 800)",
-                          s["ttfa_median"] - c["ttfa_median"] >= 800))
+            lines.append(line(f"chunk median post-turn {c['post_turn_median']:.0f} ms <= {t}", c["post_turn_median"] <= t))
+        lines.append(line(f"chunk {s['post_turn_median'] - c['post_turn_median']:.0f} ms below sentence post-turn (>= 800)",
+                          s["post_turn_median"] - c["post_turn_median"] >= 800))
         extra = c["gap_total_per_turn_median_ms"] - s["gap_total_per_turn_median_ms"]
         lines.append(line(f"median total gap/turn +{extra:.0f} ms vs sentence (<= 300)", extra <= 300))
     else:
@@ -325,8 +345,8 @@ def dod_lines(agg: dict, targets: list[int]) -> list[str]:
     if c:
         lines.append(line(f"chunk median gap {c['gap_median_ms']:.0f} ms <= 300", c["gap_median_ms"] <= 300))
     if s:
-        dev = 100 * (s["ttfa_median"] / BASELINE_MS - 1)
-        lines.append(line(f"sentence median {s['ttfa_median']:.0f} ms vs {BASELINE_MS} baseline "
+        dev = 100 * (s["post_turn_median"] / BASELINE_MS - 1)
+        lines.append(line(f"sentence post-turn median {s['post_turn_median']:.0f} ms vs {BASELINE_MS} ms "
                           f"({dev:+.0f}%, within +-15%)", abs(dev) <= 15))
     return lines
 
@@ -334,22 +354,28 @@ def dod_lines(agg: dict, targets: list[int]) -> list[str]:
 def report(agg: dict, rows: dict[str, list[dict]], args) -> dict:
     print(f"\nrun_l1 mode={args.mode} sink={args.sink} target_chars={args.target_chars} "
           f"min_words={args.min_words} repeats={args.repeats}" + ("  [FAKE: numbers are not measurements]" if args.fake else ""))
-    print("measured: ttfa, stage times, gaps (perf_counter on this machine; end-of-turn wait is the real wait "
-          "through ClipSource blocks and is_turn_complete, not modelled).")
+    print("measured: post-turn latency (first audio minus TurnEnd emission, the headline), stage times, gaps "
+          "(perf_counter on this machine; end-of-turn wait is the real wait through ClipSource blocks and is_turn_complete, not modelled).")
+    print("note: the old baseline (measure_latency.py) added a modelled end-of-turn wait even for clips Smart Turn never "
+          "completes; this run measures it and reports capped turns separately.")
     if args.sink == "sim":
         print("sim sink: gaps are arrival vs modelled playback end; first audio is the modelled start.")
-    print(f"estimate: {BASELINE_MS} ms sentence baseline (recomputed from measure_latency.py).")
-    head = f"{'mode':<9}{'turns':>6}{'ttfa med':>9}{'IQR':>7}{'min':>7}{'max':>7}{'gaps/t':>7}{'gap med':>8}{'p90':>7}{'max':>7}{'gap tot':>8}{'mid/bnd':>9}{'uf':>4}{'fail':>5}"
+    print(f"estimate: {BASELINE_MS} ms sentence post-turn baseline = turn check 40 + ASR 535 + LLM first sentence 174 + "
+          "TTS first sentence 2625 (sum from the old measured baseline).")
+    head = f"{'mode':<9}{'turns':>6}{'post med':>9}{'IQR':>7}{'min':>7}{'max':>7}{'gaps/t':>7}{'gap med':>8}{'p90':>7}{'max':>7}{'gap tot':>8}{'mid/bnd':>9}{'uf':>4}{'fail':>5}"
     print(head)
     for mode, a in agg.items():
-        print(f"{mode:<9}{a['turns']:>6}{a['ttfa_median']:>9.0f}{a['ttfa_iqr']:>7.0f}{a['ttfa_min']:>7.0f}"
-              f"{a['ttfa_max']:>7.0f}{a['gaps_per_turn_median']:>7.1f}{a['gap_median_ms']:>8.0f}"
+        print(f"{mode:<9}{a['turns']:>6}{a['post_turn_median']:>9.0f}{a['post_turn_iqr']:>7.0f}{a['post_turn_min']:>7.0f}"
+              f"{a['post_turn_max']:>7.0f}{a['gaps_per_turn_median']:>7.1f}{a['gap_median_ms']:>8.0f}"
               f"{a['gap_p90_ms']:>7.0f}{a['gap_max_ms']:>7.0f}{a['gap_total_per_turn_median_ms']:>8.0f}"
               f"{a['gaps_mid']:>5}/{a['gaps_boundary']:<3}{a['underflows']:>4}{a['tts_failures']:>5}")
         print("   stage medians ms: " + "  ".join(f"{k} {v:.0f}" for k, v in a["stage_median_ms"].items())
               + f"   chunks/reply {a['chunks_per_reply_median']:.1f}")
+        print(f"   capped turns {a['capped']}/{a['turns']}; non-capped only (n={a['uncapped_n']}): end-of-turn wait median "
+              f"{a['uncapped_wait_median_ms']:.0f} ms, end-to-end ttfa from speech end median {a['uncapped_ttfa_median_ms']:.0f} ms, "
+              f"post-turn median {a['uncapped_post_turn_median_ms']:.0f} ms (capped turns transcribe 20 s of mostly silence, so ASR is not comparable)")
     print("replies differ between runs: generate() has no seed, so sentence and chunk modes see different replies.")
-    print("speech_end is the push time of the last loud block (audio ends 0-0.2 s later): wait and ttfa carry a "
+    print("speech_end is the push time of the last loud block (audio ends 0-0.2 s later): wait and end-to-end ttfa carry a "
           "clip-dependent offset of at most 0.2 s, identical in both modes, so it does not bias the comparison.")
     if args.sink == "sim":
         print("sim sink omits output device latency and callback quantization (up to ~43 ms, ~21 ms average): sim ttfa is "
@@ -375,17 +401,18 @@ def report(agg: dict, rows: dict[str, list[dict]], args) -> dict:
         if diffs:
             lo, hi = bootstrap_median_ci(diffs)
             med = float(np.median(diffs))
-            out["paired_ttfa_chunk_minus_sentence_ms"] = {"median": med, "ci95": [lo, hi], "n": len(diffs)}
-            print(f"paired ttfa chunk - sentence per (clip, repeat): median {med:.0f} ms, 95% CI [{lo:.0f}, {hi:.0f}] "
+            out["paired_post_turn_chunk_minus_sentence_ms"] = {"median": med, "ci95": [lo, hi], "n": len(diffs)}
+            print(f"paired POST-TURN latency (post_turn_ms) chunk - sentence per (clip, repeat): median {med:.0f} ms, 95% CI [{lo:.0f}, {hi:.0f}] "
                   f"(n={len(diffs)}, bootstrap 1000 resamples); unpaired medians: sentence "
-                  f"{agg['sentence']['ttfa_median']:.0f} ms, chunk {agg['chunk']['ttfa_median']:.0f} ms")
+                  f"{agg['sentence']['post_turn_median']:.0f} ms, chunk {agg['chunk']['post_turn_median']:.0f} ms")
     fit = fixed_overhead()
     targets = ttfa_targets(fit)
     if fit is None:
-        print(f"{FIT_PATH.name} missing: fixed overhead unknown, showing both ttfa thresholds {targets}")
+        print(f"{FIT_PATH.name} missing: fixed overhead unknown, showing both post-turn thresholds {targets}")
     else:
         print(f"fitted fixed overhead o = {fit[0]:.3f} s (95% CI {fit[1][0]:.3f}-{fit[1][1]:.3f}) "
-              f"{'>' if fit[0] > OVERHEAD_SPLIT_S else '<='} {OVERHEAD_SPLIT_S} s -> chunk ttfa target <= {targets[0]} ms (provisional)"
+              f"{'>' if fit[0] > OVERHEAD_SPLIT_S else '<='} {OVERHEAD_SPLIT_S} s -> chunk post-turn target <= {targets[0]} ms (provisional; "
+              f"plan target {targets[0] + MODELLED_WAIT_MS} ms from speech end minus the modelled {MODELLED_WAIT_MS / 1000:.1f} s wait)"
               + ("  [fit is from real runs; fake numbers are not comparable]" if args.fake else ""))
     print("DoD checks (provisional" + (", fake data" if args.fake else "") + "):")
     print("\n".join(dod_lines(agg, targets)))
