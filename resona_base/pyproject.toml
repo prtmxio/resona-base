@@ -2,7 +2,6 @@
 name = "resona-base"
 version = "1.0.0"
 description = "Add your description here"
-readme = "README.md"
 authors = [
     { name = "prtmxio", email = "dhimanpritam1579@gmail.com" }
 ]
