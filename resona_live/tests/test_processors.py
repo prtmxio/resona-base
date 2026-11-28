@@ -11,7 +11,7 @@ from resona_live.frames import Control, LLMText, Transcript, TTSAudio, TurnEnd
 from resona_live.pipeline import Pipeline, Processor
 from resona_live.processors.asr import ASR
 from resona_live.processors.llm import LLM
-from resona_live.processors.source import ClipSource
+from resona_live.processors.source import BLOCK, ClipSource
 from resona_live.processors.speaker import SimSpeaker
 from resona_live.processors.tts import TTS
 from resona_live.processors.turn import Turn
@@ -301,6 +301,34 @@ def test_source_turn_end_and_gate():
     assert [f.turn for f in sink.got] == [0, 1]
     assert sink.got[0].samples.dtype == np.float32 and sink.got[0].samples.ndim == 1
     assert min(seen) >= 16000
+
+
+def test_source_keeps_feeding_until_turn_end_or_cap():
+    done = asyncio.Event()
+
+    class Ender(Sink):
+        async def process(self, frame):
+            self.got.append(frame)
+            done.set()
+            return
+            yield
+
+    def after(n):
+        return lambda audio, sr: len(audio) >= n
+
+    for fn, want in ((after(10**9), 20 * 16000), (after(48000), 48000)):
+        gate = asyncio.Event()
+        gate.set()
+        done.clear()
+        src, sink = ClipSource(gate, speed=500), Ender()
+        pipe = Pipeline(src, Turn(pool(), fn), sink)
+        clip = np.ones(16000, dtype=np.float32)
+
+        async def feed():
+            await src.play(clip, until=done)
+
+        run(pipe, feed, lambda: wait_for(lambda: sink.got))
+        assert len(sink.got) == 1 and want <= len(sink.got[0].samples) < want + BLOCK
 
 
 def test_sim_speaker_end_to_end_reopens_gate():
