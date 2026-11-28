@@ -1,0 +1,1708 @@
+{
+  "args": {
+    "mode": "sentence",
+    "pools": "separate",
+    "early_asr": "both",
+    "sink": "sim",
+    "target_chars": "80",
+    "min_words": "6",
+    "repeats": "4",
+    "clips": "['pure-EN_0', 'pure-EN_1', 'pure-EN_2', 'pure-EN_3', 'pure-EN_4']",
+    "voice": "pritam",
+    "fake": "False",
+    "show_text": "True",
+    "out": "None"
+  },
+  "aggregate": {
+    "sentence/early-off": {
+      "turns": 20,
+      "turns_with_audio": 20,
+      "capped": 8,
+      "post_turn_median": 3723.6754349978582,
+      "post_turn_iqr": 1954.1267419990618,
+      "post_turn_min": 2440.4597809989355,
+      "post_turn_max": 10849.96917999888,
+      "stage_median_ms": {
+        "asr": 574.7123765013384,
+        "llm": 473.3640744998411,
+        "tts": 2593.3869309992588,
+        "output": 0.21801949878863525
+      },
+      "uncapped_wait_median_ms": -2971.5764805005165,
+      "uncapped_ttfa_median_ms": 2236.080785000013,
+      "uncapped_n": 12,
+      "uncapped_post_turn_median_ms": 4005.957450499409,
+      "chunks_per_reply_median": 2.0,
+      "gaps_per_turn_median": 0.0,
+      "gap_median_ms": 2651.8333333333335,
+      "gap_p90_ms": 7012.566666666668,
+      "gap_max_ms": 10354.916666666666,
+      "gap_total_per_turn_median_ms": 0.0,
+      "gaps_mid": 0,
+      "gaps_boundary": 7,
+      "underflows": 0,
+      "tts_failures": 0
+    },
+    "sentence/early-on": {
+      "turns": 20,
+      "turns_with_audio": 20,
+      "capped": 8,
+      "post_turn_median": 4295.957205002196,
+      "post_turn_iqr": 1831.3445252506426,
+      "post_turn_min": 1610.9474719996797,
+      "post_turn_max": 8918.68684200017,
+      "stage_median_ms": {
+        "asr": 61.51459800094017,
+        "llm": 464.6853265003301,
+        "tts": 3483.307758500814,
+        "output": 0.1924994994624285
+      },
+      "uncapped_wait_median_ms": -2885.9072430004744,
+      "uncapped_ttfa_median_ms": 487.82394300178566,
+      "uncapped_n": 12,
+      "uncapped_post_turn_median_ms": 4200.497726500544,
+      "chunks_per_reply_median": 2.0,
+      "gaps_per_turn_median": 0.5,
+      "gap_median_ms": 907.3541666666667,
+      "gap_p90_ms": 5423.266666666663,
+      "gap_max_ms": 16628.416666666668,
+      "gap_total_per_turn_median_ms": 16.916666666666668,
+      "gaps_mid": 0,
+      "gaps_boundary": 10,
+      "underflows": 0,
+      "tts_failures": 0
+    }
+  },
+  "comparison": {
+    "first_sentence_chars_median": {
+      "sentence/early-off": 39.0,
+      "sentence/early-on": 40.0
+    },
+    "first_sentence_words_median": {
+      "sentence/early-off": 7.0,
+      "sentence/early-on": 8.0
+    },
+    "flagged": {
+      "sentence/early-off": 8,
+      "sentence/early-on": 8
+    },
+    "paired_early_on_minus_off": {
+      "ttfa_ms": {
+        "median": -760.3482215017721,
+        "ci95": [
+          -2436.287947000892,
+          1373.1814440016024
+        ],
+        "n": 12
+      },
+      "wait_ms": {
+        "median": 67.02844999927038,
+        "ci95": [
+          19.292412502181833,
+          98.40896399691701
+        ],
+        "n": 12
+      },
+      "post_turn_ms": {
+        "median": -23.176057500677416,
+        "ci95": [
+          -829.5123089992558,
+          697.4375010031508
+        ],
+        "n": 20
+      },
+      "asr_stage_ms": {
+        "median": -462.1586350003781,
+        "ci95": [
+          -536.8749649969686,
+          -350.53378899829113
+        ],
+        "n": 20
+      }
+    },
+    "early_text_differs": {
+      "fraction": 0.0,
+      "n": 20
+    }
+  },
+  "turns": {
+    "sentence/early-off": [
+      {
+        "mode": "sentence",
+        "turn": 0,
+        "heard_chars": 2,
+        "heard_words": 1,
+        "first_sentence_chars": 20,
+        "first_sentence_words": 4,
+        "n_sentences": 2,
+        "early_turn_end": false,
+        "truncated": false,
+        "capped": false,
+        "post_turn_ms": 5124.232235997624,
+        "wait_ms": 1241.2471100033144,
+        "ttfa_ms": 6365.479346000939,
+        "stages_ms": {
+          "wait": 1241.2471100033144,
+          "asr": 1413.498838999658,
+          "llm": 426.84794399974635,
+          "tts": 3283.574873999896,
+          "output": 0.3105789983237628
+        },
+        "chunk_chars": [
+          20,
+          19
+        ],
+        "n_chunks": 2,
+        "tts_failures": 0,
+        "gaps_ms": [],
+        "n_gaps": 0,
+        "gap_kinds": [],
+        "underflows": 0,
+        "spec_hits": 0,
+        "spec_misses": 0,
+        "spec_skipped": 0,
+        "rep": 0,
+        "pools": "separate",
+        "early": false
+      },
+      {
+        "mode": "sentence",
+        "turn": 1,
+        "heard_chars": 21,
+        "heard_words": 4,
+        "first_sentence_chars": 41,
+        "first_sentence_words": 9,
+        "n_sentences": 2,
+        "early_turn_end": false,
+        "truncated": false,
+        "capped": true,
+        "post_turn_ms": 3106.9890489998215,
+        "wait_ms": 17511.052372999984,
+        "ttfa_ms": 20618.041421999806,
+        "stages_ms": {
+          "wait": 17511.052372999984,
+          "asr": 491.871550999349,
+          "llm": 493.5770840020268,
+          "tts": 2121.3211979993503,
+          "output": 0.21921599909546785
+        },
+        "chunk_chars": [
+          41,
+          41
+        ],
+        "n_chunks": 2,
+        "tts_failures": 0,
+        "gaps_ms": [],
+        "n_gaps": 0,
+        "gap_kinds": [],
+        "underflows": 0,
+        "spec_hits": 0,
+        "spec_misses": 0,
+        "spec_skipped": 0,
+        "rep": 0,
+        "pools": "separate",
+        "early": false
+      },
+      {
+        "mode": "sentence",
+        "turn": 2,
+        "heard_chars": 16,
+        "heard_words": 3,
+        "first_sentence_chars": 53,
+        "first_sentence_words": 10,
+        "n_sentences": 1,
+        "early_turn_end": false,
+        "truncated": false,
+        "capped": true,
+        "post_turn_ms": 4358.886925998377,
+        "wait_ms": 14497.282287000417,
+        "ttfa_ms": 18856.169212998793,
+        "stages_ms": {
+          "wait": 14497.282287000417,
+          "asr": 526.3014999982261,
+          "llm": 644.8734460027481,
+          "tts": 3187.5990649969026,
+          "output": 0.11291500049992464
+        },
+        "chunk_chars": [
+          53
+        ],
+        "n_chunks": 1,
+        "tts_failures": 0,
+        "gaps_ms": [],
+        "n_gaps": 0,
+        "gap_kinds": [],
+        "underflows": 0,
+        "spec_hits": 0,
+        "spec_misses": 0,
+        "spec_skipped": 0,
+        "rep": 0,
+        "pools": "separate",
+        "early": false
+      },
+      {
+        "mode": "sentence",
+        "turn": 3,
+        "heard_chars": 30,
+        "heard_words": 5,
+        "first_sentence_chars": 17,
+        "first_sentence_words": 3,
+        "n_sentences": 2,
+        "early_turn_end": true,
+        "truncated": false,
+        "capped": false,
+        "post_turn_ms": 2440.4597809989355,
+        "wait_ms": -2980.542802997661,
+        "ttfa_ms": -540.0830219987256,
+        "stages_ms": {
+          "wait": -2980.542802997661,
+          "asr": 524.1217100010545,
+          "llm": 391.50666399655165,
+          "tts": 1524.6050110035867,
+          "output": 0.22639599774265662
+        },
+        "chunk_chars": [
+          17,
+          42
+        ],
+        "n_chunks": 2,
+        "tts_failures": 0,
+        "gaps_ms": [],
+        "n_gaps": 0,
+        "gap_kinds": [],
+        "underflows": 0,
+        "spec_hits": 0,
+        "spec_misses": 0,
+        "spec_skipped": 0,
+        "rep": 0,
+        "pools": "separate",
+        "early": false
+      },
+      {
+        "mode": "sentence",
+        "turn": 4,
+        "heard_chars": 79,
+        "heard_words": 15,
+        "first_sentence_chars": 57,
+        "first_sentence_words": 11,
+        "n_sentences": 1,
+        "early_turn_end": true,
+        "truncated": false,
+        "capped": false,
+        "post_turn_ms": 10849.96917999888,
+        "wait_ms": -5187.426071999653,
+        "ttfa_ms": 5662.543107999227,
+        "stages_ms": {
+          "wait": -5187.426071999653,
+          "asr": 656.9439999984752,
+          "llm": 580.8720029999677,
+          "tts": 9612.04108200036,
+          "output": 0.11209500007680617
+        },
+        "chunk_chars": [
+          57
+        ],
+        "n_chunks": 1,
+        "tts_failures": 0,
+        "gaps_ms": [],
+        "n_gaps": 0,
+        "gap_kinds": [],
+        "underflows": 0,
+        "spec_hits": 0,
+        "spec_misses": 0,
+        "spec_skipped": 0,
+        "rep": 0,
+        "pools": "separate",
+        "early": false
+      },
+      {
+        "mode": "sentence",
+        "turn": 0,
+        "heard_chars": 2,
+        "heard_words": 1,
+        "first_sentence_chars": 20,
+        "first_sentence_words": 4,
+        "n_sentences": 2,
+        "early_turn_end": false,
+        "truncated": false,
+        "capped": false,
+        "post_turn_ms": 4808.1465659997775,
+        "wait_ms": 1239.9170390017389,
+        "ttfa_ms": 6048.063605001516,
+        "stages_ms": {
+          "wait": 1239.9170390017389,
+          "asr": 1083.2999949998339,
+          "llm": 469.79349100001855,
+          "tts": 3254.956468997989,
+          "output": 0.09661100193625316
+        },
+        "chunk_chars": [
+          20,
+          19
+        ],
+        "n_chunks": 2,
+        "tts_failures": 0,
+        "gaps_ms": [],
+        "n_gaps": 0,
+        "gap_kinds": [],
+        "underflows": 0,
+        "spec_hits": 0,
+        "spec_misses": 0,
+        "spec_skipped": 0,
+        "rep": 1,
+        "pools": "separate",
+        "early": false
+      },
+      {
+        "mode": "sentence",
+        "turn": 1,
+        "heard_chars": 21,
+        "heard_words": 4,
+        "first_sentence_chars": 41,
+        "first_sentence_words": 9,
+        "n_sentences": 2,
+        "early_turn_end": false,
+        "truncated": false,
+        "capped": true,
+        "post_turn_ms": 2686.9143529984285,
+        "wait_ms": 17516.11359800154,
+        "ttfa_ms": 20203.027950999967,
+        "stages_ms": {
+          "wait": 17516.11359800154,
+          "asr": 389.6930689988949,
+          "llm": 557.835873998556,
+          "tts": 1739.1685870024958,
+          "output": 0.21682299848180264
+        },
+        "chunk_chars": [
+          41,
+          41
+        ],
+        "n_chunks": 2,
+        "tts_failures": 0,
+        "gaps_ms": [
+          3796.375
+        ],
+        "n_gaps": 1,
+        "gap_kinds": [
+          "boundary"
+        ],
+        "underflows": 0,
+        "spec_hits": 0,
+        "spec_misses": 0,
+        "spec_skipped": 0,
+        "rep": 1,
+        "pools": "separate",
+        "early": false
+      },
+      {
+        "mode": "sentence",
+        "turn": 2,
+        "heard_chars": 16,
+        "heard_words": 3,
+        "first_sentence_chars": 53,
+        "first_sentence_words": 10,
+        "n_sentences": 1,
+        "early_turn_end": false,
+        "truncated": false,
+        "capped": true,
+        "post_turn_ms": 3199.4128300029843,
+        "wait_ms": 14494.165043997782,
+        "ttfa_ms": 17693.577874000766,
+        "stages_ms": {
+          "wait": 14494.165043997782,
+          "asr": 487.7556010033004,
+          "llm": 531.8783559996518,
+          "tts": 2179.6873949970177,
+          "output": 0.09147800301434472
+        },
+        "chunk_chars": [
+          53
+        ],
+        "n_chunks": 1,
+        "tts_failures": 0,
+        "gaps_ms": [],
+        "n_gaps": 0,
+        "gap_kinds": [],
+        "underflows": 0,
+        "spec_hits": 0,
+        "spec_misses": 0,
+        "spec_skipped": 0,
+        "rep": 1,
+        "pools": "separate",
+        "early": false
+      },
+      {
+        "mode": "sentence",
+        "turn": 3,
+        "heard_chars": 30,
+        "heard_words": 5,
+        "first_sentence_chars": 17,
+        "first_sentence_words": 3,
+        "n_sentences": 2,
+        "early_turn_end": true,
+        "truncated": false,
+        "capped": false,
+        "post_turn_ms": 2532.166906999919,
+        "wait_ms": -2985.0154559971998,
+        "ttfa_ms": -452.8485489972809,
+        "stages_ms": {
+          "wait": -2985.0154559971998,
+          "asr": 452.5700960002723,
+          "llm": 395.6656959999236,
+          "tts": 1683.717138999782,
+          "output": 0.21397599994088523
+        },
+        "chunk_chars": [
+          17,
+          42
+        ],
+        "n_chunks": 2,
+        "tts_failures": 0,
+        "gaps_ms": [
+          1921.4583333333333
+        ],
+        "n_gaps": 1,
+        "gap_kinds": [
+          "boundary"
+        ],
+        "underflows": 0,
+        "spec_hits": 0,
+        "spec_misses": 0,
+        "spec_skipped": 0,
+        "rep": 1,
+        "pools": "separate",
+        "early": false
+      },
+      {
+        "mode": "sentence",
+        "turn": 4,
+        "heard_chars": 79,
+        "heard_words": 15,
+        "first_sentence_chars": 39,
+        "first_sentence_words": 7,
+        "n_sentences": 2,
+        "early_turn_end": true,
+        "truncated": false,
+        "capped": false,
+        "post_turn_ms": 3424.1675449993636,
+        "wait_ms": -5182.650970000395,
+        "ttfa_ms": -1758.4834250010317,
+        "stages_ms": {
+          "wait": -5182.650970000395,
+          "asr": 445.5841460003285,
+          "llm": 422.0412659997237,
+          "tts": 2556.283680998604,
+          "output": 0.25845200070762075
+        },
+        "chunk_chars": [
+          39,
+          54
+        ],
+        "n_chunks": 2,
+        "tts_failures": 0,
+        "gaps_ms": [],
+        "n_gaps": 0,
+        "gap_kinds": [],
+        "underflows": 0,
+        "spec_hits": 0,
+        "spec_misses": 0,
+        "spec_skipped": 0,
+        "rep": 1,
+        "pools": "separate",
+        "early": false
+      },
+      {
+        "mode": "sentence",
+        "turn": 0,
+        "heard_chars": 2,
+        "heard_words": 1,
+        "first_sentence_chars": 20,
+        "first_sentence_words": 4,
+        "n_sentences": 2,
+        "early_turn_end": false,
+        "truncated": false,
+        "capped": false,
+        "post_turn_ms": 2911.2164709986246,
+        "wait_ms": 1239.4823360009468,
+        "ttfa_ms": 4150.698806999571,
+        "stages_ms": {
+          "wait": 1239.4823360009468,
+          "asr": 1131.9102339984966,
+          "llm": 393.3542580016365,
+          "tts": 1385.8159890005481,
+          "output": 0.1359899979433976
+        },
+        "chunk_chars": [
+          20,
+          19
+        ],
+        "n_chunks": 2,
+        "tts_failures": 0,
+        "gaps_ms": [
+          323.7083333333333
+        ],
+        "n_gaps": 1,
+        "gap_kinds": [
+          "boundary"
+        ],
+        "underflows": 0,
+        "spec_hits": 0,
+        "spec_misses": 0,
+        "spec_skipped": 0,
+        "rep": 2,
+        "pools": "separate",
+        "early": false
+      },
+      {
+        "mode": "sentence",
+        "turn": 1,
+        "heard_chars": 21,
+        "heard_words": 4,
+        "first_sentence_chars": 41,
+        "first_sentence_words": 9,
+        "n_sentences": 2,
+        "early_turn_end": false,
+        "truncated": false,
+        "capped": true,
+        "post_turn_ms": 3715.3970949984796,
+        "wait_ms": 17518.15330500176,
+        "ttfa_ms": 21233.55040000024,
+        "stages_ms": {
+          "wait": 17518.15330500176,
+          "asr": 472.3599219978496,
+          "llm": 557.9789040020842,
+          "tts": 2684.9457139978767,
+          "output": 0.11255500066909008
+        },
+        "chunk_chars": [
+          41,
+          41
+        ],
+        "n_chunks": 2,
+        "tts_failures": 0,
+        "gaps_ms": [],
+        "n_gaps": 0,
+        "gap_kinds": [],
+        "underflows": 0,
+        "spec_hits": 0,
+        "spec_misses": 0,
+        "spec_skipped": 0,
+        "rep": 2,
+        "pools": "separate",
+        "early": false
+      },
+      {
+        "mode": "sentence",
+        "turn": 2,
+        "heard_chars": 16,
+        "heard_words": 3,
+        "first_sentence_chars": 53,
+        "first_sentence_words": 10,
+        "n_sentences": 1,
+        "early_turn_end": false,
+        "truncated": false,
+        "capped": true,
+        "post_turn_ms": 5210.599894002371,
+        "wait_ms": 14501.10042599772,
+        "ttfa_ms": 19711.70032000009,
+        "stages_ms": {
+          "wait": 14501.10042599772,
+          "asr": 427.02434100283426,
+          "llm": 476.9346579996636,
+          "tts": 4306.548230997578,
+          "output": 0.09266400229535066
+        },
+        "chunk_chars": [
+          53
+        ],
+        "n_chunks": 1,
+        "tts_failures": 0,
+        "gaps_ms": [],
+        "n_gaps": 0,
+        "gap_kinds": [],
+        "underflows": 0,
+        "spec_hits": 0,
+        "spec_misses": 0,
+        "spec_skipped": 0,
+        "rep": 2,
+        "pools": "separate",
+        "early": false
+      },
+      {
+        "mode": "sentence",
+        "turn": 3,
+        "heard_chars": 30,
+        "heard_words": 5,
+        "first_sentence_chars": 17,
+        "first_sentence_words": 3,
+        "n_sentences": 2,
+        "early_turn_end": true,
+        "truncated": false,
+        "capped": false,
+        "post_turn_ms": 2940.316165000695,
+        "wait_ms": -2952.5477419992967,
+        "ttfa_ms": -12.231576998601668,
+        "stages_ms": {
+          "wait": -2952.5477419992967,
+          "asr": 802.34198999824,
+          "llm": 289.75099500166834,
+          "tts": 1847.8615019994322,
+          "output": 0.3616780013544485
+        },
+        "chunk_chars": [
+          17,
+          42
+        ],
+        "n_chunks": 2,
+        "tts_failures": 0,
+        "gaps_ms": [
+          2651.8333333333335
+        ],
+        "n_gaps": 1,
+        "gap_kinds": [
+          "boundary"
+        ],
+        "underflows": 0,
+        "spec_hits": 0,
+        "spec_misses": 0,
+        "spec_skipped": 0,
+        "rep": 2,
+        "pools": "separate",
+        "early": false
+      },
+      {
+        "mode": "sentence",
+        "turn": 4,
+        "heard_chars": 79,
+        "heard_words": 15,
+        "first_sentence_chars": 39,
+        "first_sentence_words": 7,
+        "n_sentences": 2,
+        "early_turn_end": true,
+        "truncated": false,
+        "capped": false,
+        "post_turn_ms": 8047.33492199739,
+        "wait_ms": -5119.2384059977485,
+        "ttfa_ms": 2928.0965159996413,
+        "stages_ms": {
+          "wait": -5119.2384059977485,
+          "asr": 746.7077299988887,
+          "llm": 415.78358100014157,
+          "tts": 6884.428139001102,
+          "output": 0.4154719972575549
+        },
+        "chunk_chars": [
+          39,
+          54
+        ],
+        "n_chunks": 2,
+        "tts_failures": 0,
+        "gaps_ms": [
+          10354.916666666666
+        ],
+        "n_gaps": 1,
+        "gap_kinds": [
+          "boundary"
+        ],
+        "underflows": 0,
+        "spec_hits": 0,
+        "spec_misses": 0,
+        "spec_skipped": 0,
+        "rep": 2,
+        "pools": "separate",
+        "early": false
+      },
+      {
+        "mode": "sentence",
+        "turn": 0,
+        "heard_chars": 2,
+        "heard_words": 1,
+        "first_sentence_chars": 20,
+        "first_sentence_words": 4,
+        "n_sentences": 2,
+        "early_turn_end": false,
+        "truncated": false,
+        "capped": false,
+        "post_turn_ms": 4587.747355999454,
+        "wait_ms": 1266.4366479984892,
+        "ttfa_ms": 5854.184003997943,
+        "stages_ms": {
+          "wait": 1266.4366479984892,
+          "asr": 1557.4697020019812,
+          "llm": 399.34567700038315,
+          "tts": 2630.4901809999137,
+          "output": 0.44179599717608653
+        },
+        "chunk_chars": [
+          20,
+          19
+        ],
+        "n_chunks": 2,
+        "tts_failures": 0,
+        "gaps_ms": [],
+        "n_gaps": 0,
+        "gap_kinds": [],
+        "underflows": 0,
+        "spec_hits": 0,
+        "spec_misses": 0,
+        "spec_skipped": 0,
+        "rep": 3,
+        "pools": "separate",
+        "early": false
+      },
+      {
+        "mode": "sentence",
+        "turn": 1,
+        "heard_chars": 21,
+        "heard_words": 4,
+        "first_sentence_chars": 41,
+        "first_sentence_words": 9,
+        "n_sentences": 2,
+        "early_turn_end": false,
+        "truncated": false,
+        "capped": true,
+        "post_turn_ms": 3731.953774997237,
+        "wait_ms": 17505.46928300173,
+        "ttfa_ms": 21237.423057998967,
+        "stages_ms": {
+          "wait": 17505.46928300173,
+          "asr": 741.7538939989754,
+          "llm": 482.31154899985995,
+          "tts": 2507.5749560019176,
+          "output": 0.31337599648395553
+        },
+        "chunk_chars": [
+          41,
+          41
+        ],
+        "n_chunks": 2,
+        "tts_failures": 0,
+        "gaps_ms": [],
+        "n_gaps": 0,
+        "gap_kinds": [],
+        "underflows": 0,
+        "spec_hits": 0,
+        "spec_misses": 0,
+        "spec_skipped": 0,
+        "rep": 3,
+        "pools": "separate",
+        "early": false
+      },
+      {
+        "mode": "sentence",
+        "turn": 2,
+        "heard_chars": 16,
+        "heard_words": 3,
+        "first_sentence_chars": 53,
+        "first_sentence_words": 10,
+        "n_sentences": 1,
+        "early_turn_end": false,
+        "truncated": false,
+        "capped": true,
+        "post_turn_ms": 4537.014706002083,
+        "wait_ms": 14479.543756999192,
+        "ttfa_ms": 19016.558463001275,
+        "stages_ms": {
+          "wait": 14479.543756999192,
+          "asr": 591.3653400020848,
+          "llm": 519.2230319989903,
+          "tts": 3426.2061299996276,
+          "output": 0.22020400137989782
+        },
+        "chunk_chars": [
+          53
+        ],
+        "n_chunks": 1,
+        "tts_failures": 0,
+        "gaps_ms": [],
+        "n_gaps": 0,
+        "gap_kinds": [],
+        "underflows": 0,
+        "spec_hits": 0,
+        "spec_misses": 0,
+        "spec_skipped": 0,
+        "rep": 3,
+        "pools": "separate",
+        "early": false
+      },
+      {
+        "mode": "sentence",
+        "turn": 3,
+        "heard_chars": 30,
+        "heard_words": 5,
+        "first_sentence_chars": 17,
+        "first_sentence_words": 3,
+        "n_sentences": 2,
+        "early_turn_end": true,
+        "truncated": false,
+        "capped": false,
+        "post_turn_ms": 2602.248318002239,
+        "wait_ms": -2962.610158003372,
+        "ttfa_ms": -360.3618400011328,
+        "stages_ms": {
+          "wait": -2962.610158003372,
+          "asr": 558.059413000592,
+          "llm": 367.36704199938686,
+          "tts": 1676.614480002172,
+          "output": 0.20738300008815713
+        },
+        "chunk_chars": [
+          17,
+          42
+        ],
+        "n_chunks": 2,
+        "tts_failures": 0,
+        "gaps_ms": [
+          578.4166666666666
+        ],
+        "n_gaps": 1,
+        "gap_kinds": [
+          "boundary"
+        ],
+        "underflows": 0,
+        "spec_hits": 0,
+        "spec_misses": 0,
+        "spec_skipped": 0,
+        "rep": 3,
+        "pools": "separate",
+        "early": false
+      },
+      {
+        "mode": "sentence",
+        "turn": 4,
+        "heard_chars": 79,
+        "heard_words": 15,
+        "first_sentence_chars": 39,
+        "first_sentence_words": 7,
+        "n_sentences": 2,
+        "early_turn_end": true,
+        "truncated": false,
+        "capped": false,
+        "post_turn_ms": 6674.7112090015435,
+        "wait_ms": -5130.646155001159,
+        "ttfa_ms": 1544.0650540003844,
+        "stages_ms": {
+          "wait": -5130.646155001159,
+          "asr": 593.692236001516,
+          "llm": 525.0088339998911,
+          "tts": 5555.660009998974,
+          "output": 0.3501290011627134
+        },
+        "chunk_chars": [
+          39,
+          54
+        ],
+        "n_chunks": 2,
+        "tts_failures": 0,
+        "gaps_ms": [
+          4784.333333333333
+        ],
+        "n_gaps": 1,
+        "gap_kinds": [
+          "boundary"
+        ],
+        "underflows": 0,
+        "spec_hits": 0,
+        "spec_misses": 0,
+        "spec_skipped": 0,
+        "rep": 3,
+        "pools": "separate",
+        "early": false
+      }
+    ],
+    "sentence/early-on": [
+      {
+        "mode": "sentence",
+        "turn": 0,
+        "heard_chars": 2,
+        "heard_words": 1,
+        "first_sentence_chars": 20,
+        "first_sentence_words": 4,
+        "n_sentences": 1,
+        "early_turn_end": false,
+        "truncated": false,
+        "capped": false,
+        "post_turn_ms": 2749.4060620010714,
+        "wait_ms": 1254.1880979988491,
+        "ttfa_ms": 4003.5941599999205,
+        "stages_ms": {
+          "wait": 1254.1880979988491,
+          "asr": 715.9131150001485,
+          "llm": 472.25374700065004,
+          "tts": 1561.1540589998185,
+          "output": 0.08514100045431405
+        },
+        "chunk_chars": [
+          20
+        ],
+        "n_chunks": 1,
+        "tts_failures": 0,
+        "gaps_ms": [],
+        "n_gaps": 0,
+        "gap_kinds": [],
+        "underflows": 0,
+        "spec_hits": 1,
+        "spec_misses": 0,
+        "spec_skipped": 0,
+        "rep": 0,
+        "pools": "separate",
+        "early": true
+      },
+      {
+        "mode": "sentence",
+        "turn": 1,
+        "heard_chars": 21,
+        "heard_words": 4,
+        "first_sentence_chars": 41,
+        "first_sentence_words": 9,
+        "n_sentences": 2,
+        "early_turn_end": false,
+        "truncated": false,
+        "capped": true,
+        "post_turn_ms": 3627.411394001683,
+        "wait_ms": 17516.323498999554,
+        "ttfa_ms": 21143.734893001238,
+        "stages_ms": {
+          "wait": 17516.323498999554,
+          "asr": 1.1296619995846413,
+          "llm": 385.07999799912795,
+          "tts": 3241.0931830017944,
+          "output": 0.10855100117623806
+        },
+        "chunk_chars": [
+          41,
+          41
+        ],
+        "n_chunks": 2,
+        "tts_failures": 0,
+        "gaps_ms": [
+          4178.25
+        ],
+        "n_gaps": 1,
+        "gap_kinds": [
+          "boundary"
+        ],
+        "underflows": 0,
+        "spec_hits": 1,
+        "spec_misses": 0,
+        "spec_skipped": 0,
+        "rep": 0,
+        "pools": "separate",
+        "early": true
+      },
+      {
+        "mode": "sentence",
+        "turn": 2,
+        "heard_chars": 16,
+        "heard_words": 3,
+        "first_sentence_chars": 60,
+        "first_sentence_words": 11,
+        "n_sentences": 1,
+        "early_turn_end": false,
+        "truncated": false,
+        "capped": true,
+        "post_turn_ms": 4815.264951001154,
+        "wait_ms": 14494.292992996634,
+        "ttfa_ms": 19309.55794399779,
+        "stages_ms": {
+          "wait": 14494.292992996634,
+          "asr": 1.0082170010718983,
+          "llm": 697.2068430004583,
+          "tts": 4116.950120002002,
+          "output": 0.09977099762181751
+        },
+        "chunk_chars": [
+          60
+        ],
+        "n_chunks": 1,
+        "tts_failures": 0,
+        "gaps_ms": [],
+        "n_gaps": 0,
+        "gap_kinds": [],
+        "underflows": 0,
+        "spec_hits": 1,
+        "spec_misses": 0,
+        "spec_skipped": 0,
+        "rep": 0,
+        "pools": "separate",
+        "early": true
+      },
+      {
+        "mode": "sentence",
+        "turn": 3,
+        "heard_chars": 30,
+        "heard_words": 5,
+        "first_sentence_chars": 17,
+        "first_sentence_words": 3,
+        "n_sentences": 2,
+        "early_turn_end": true,
+        "truncated": false,
+        "capped": false,
+        "post_turn_ms": 1610.9474719996797,
+        "wait_ms": -2907.824244000949,
+        "ttfa_ms": -1296.8767720012693,
+        "stages_ms": {
+          "wait": -2907.824244000949,
+          "asr": 340.63922299901606,
+          "llm": 282.491153000592,
+          "tts": 987.6012979984807,
+          "output": 0.21579800159088336
+        },
+        "chunk_chars": [
+          17,
+          42
+        ],
+        "n_chunks": 2,
+        "tts_failures": 0,
+        "gaps_ms": [
+          2274.25
+        ],
+        "n_gaps": 1,
+        "gap_kinds": [
+          "boundary"
+        ],
+        "underflows": 0,
+        "spec_hits": 1,
+        "spec_misses": 0,
+        "spec_skipped": 0,
+        "rep": 0,
+        "pools": "separate",
+        "early": true
+      },
+      {
+        "mode": "sentence",
+        "turn": 4,
+        "heard_chars": 79,
+        "heard_words": 15,
+        "first_sentence_chars": 39,
+        "first_sentence_words": 7,
+        "n_sentences": 2,
+        "early_turn_end": true,
+        "truncated": false,
+        "capped": false,
+        "post_turn_ms": 2672.5423250027234,
+        "wait_ms": -5089.017108002736,
+        "ttfa_ms": -2416.4747830000124,
+        "stages_ms": {
+          "wait": -5089.017108002736,
+          "asr": 120.06903500150656,
+          "llm": 408.129611001641,
+          "tts": 2144.1051170004357,
+          "output": 0.23856199914007448
+        },
+        "chunk_chars": [
+          39,
+          54
+        ],
+        "n_chunks": 2,
+        "tts_failures": 0,
+        "gaps_ms": [
+          33.833333333333336
+        ],
+        "n_gaps": 1,
+        "gap_kinds": [
+          "boundary"
+        ],
+        "underflows": 0,
+        "spec_hits": 1,
+        "spec_misses": 0,
+        "spec_skipped": 0,
+        "rep": 0,
+        "pools": "separate",
+        "early": true
+      },
+      {
+        "mode": "sentence",
+        "turn": 0,
+        "heard_chars": 2,
+        "heard_words": 1,
+        "first_sentence_chars": 20,
+        "first_sentence_words": 4,
+        "n_sentences": 1,
+        "early_turn_end": false,
+        "truncated": false,
+        "capped": false,
+        "post_turn_ms": 2762.4689529984607,
+        "wait_ms": 1255.420078003226,
+        "ttfa_ms": 4017.889031001687,
+        "stages_ms": {
+          "wait": 1255.420078003226,
+          "asr": 900.9076789989194,
+          "llm": 366.7454530004761,
+          "tts": 1494.7427679981047,
+          "output": 0.07305300096049905
+        },
+        "chunk_chars": [
+          20
+        ],
+        "n_chunks": 1,
+        "tts_failures": 0,
+        "gaps_ms": [],
+        "n_gaps": 0,
+        "gap_kinds": [],
+        "underflows": 0,
+        "spec_hits": 1,
+        "spec_misses": 0,
+        "spec_skipped": 0,
+        "rep": 1,
+        "pools": "separate",
+        "early": true
+      },
+      {
+        "mode": "sentence",
+        "turn": 1,
+        "heard_chars": 21,
+        "heard_words": 4,
+        "first_sentence_chars": 41,
+        "first_sentence_words": 9,
+        "n_sentences": 2,
+        "early_turn_end": false,
+        "truncated": false,
+        "capped": true,
+        "post_turn_ms": 2127.976925999974,
+        "wait_ms": 17524.083409000013,
+        "ttfa_ms": 19652.060334999987,
+        "stages_ms": {
+          "wait": 17524.083409000013,
+          "asr": 1.2503739999374375,
+          "llm": 457.1169060000102,
+          "tts": 1669.5013089993154,
+          "output": 0.1083370007108897
+        },
+        "chunk_chars": [
+          41,
+          41
+        ],
+        "n_chunks": 2,
+        "tts_failures": 0,
+        "gaps_ms": [
+          1009.875
+        ],
+        "n_gaps": 1,
+        "gap_kinds": [
+          "boundary"
+        ],
+        "underflows": 0,
+        "spec_hits": 1,
+        "spec_misses": 0,
+        "spec_skipped": 0,
+        "rep": 1,
+        "pools": "separate",
+        "early": true
+      },
+      {
+        "mode": "sentence",
+        "turn": 2,
+        "heard_chars": 16,
+        "heard_words": 3,
+        "first_sentence_chars": 53,
+        "first_sentence_words": 10,
+        "n_sentences": 1,
+        "early_turn_end": false,
+        "truncated": false,
+        "capped": true,
+        "post_turn_ms": 3234.3936760007637,
+        "wait_ms": 14488.869939999859,
+        "ttfa_ms": 17723.263616000622,
+        "stages_ms": {
+          "wait": 14488.869939999859,
+          "asr": 1.0787420033011585,
+          "llm": 520.7055319988285,
+          "tts": 2712.5211419988773,
+          "output": 0.08825999975670129
+        },
+        "chunk_chars": [
+          53
+        ],
+        "n_chunks": 1,
+        "tts_failures": 0,
+        "gaps_ms": [],
+        "n_gaps": 0,
+        "gap_kinds": [],
+        "underflows": 0,
+        "spec_hits": 1,
+        "spec_misses": 0,
+        "spec_skipped": 0,
+        "rep": 1,
+        "pools": "separate",
+        "early": true
+      },
+      {
+        "mode": "sentence",
+        "turn": 3,
+        "heard_chars": 30,
+        "heard_words": 5,
+        "first_sentence_chars": 17,
+        "first_sentence_words": 3,
+        "n_sentences": 2,
+        "early_turn_end": true,
+        "truncated": false,
+        "capped": false,
+        "post_turn_ms": 1721.8916029996763,
+        "wait_ms": -2938.6428449979576,
+        "ttfa_ms": -1216.7512419982813,
+        "stages_ms": {
+          "wait": -2938.6428449979576,
+          "asr": 299.52870499982964,
+          "llm": 348.40061199793126,
+          "tts": 1073.8740430024336,
+          "output": 0.08824299948173575
+        },
+        "chunk_chars": [
+          17,
+          42
+        ],
+        "n_chunks": 2,
+        "tts_failures": 0,
+        "gaps_ms": [
+          271.3333333333333
+        ],
+        "n_gaps": 1,
+        "gap_kinds": [
+          "boundary"
+        ],
+        "underflows": 0,
+        "spec_hits": 1,
+        "spec_misses": 0,
+        "spec_skipped": 0,
+        "rep": 1,
+        "pools": "separate",
+        "early": true
+      },
+      {
+        "mode": "sentence",
+        "turn": 4,
+        "heard_chars": 79,
+        "heard_words": 15,
+        "first_sentence_chars": 57,
+        "first_sentence_words": 11,
+        "n_sentences": 1,
+        "early_turn_end": true,
+        "truncated": false,
+        "capped": false,
+        "post_turn_ms": 4716.316756999731,
+        "wait_ms": -5181.0436739979195,
+        "ttfa_ms": -464.72691699818824,
+        "stages_ms": {
+          "wait": -5181.0436739979195,
+          "asr": 0.41883399899234064,
+          "llm": 485.403219001455,
+          "tts": 4230.3875409998,
+          "output": 0.10716299948398955
+        },
+        "chunk_chars": [
+          57
+        ],
+        "n_chunks": 1,
+        "tts_failures": 0,
+        "gaps_ms": [],
+        "n_gaps": 0,
+        "gap_kinds": [],
+        "underflows": 0,
+        "spec_hits": 1,
+        "spec_misses": 0,
+        "spec_skipped": 0,
+        "rep": 1,
+        "pools": "separate",
+        "early": true
+      },
+      {
+        "mode": "sentence",
+        "turn": 0,
+        "heard_chars": 2,
+        "heard_words": 1,
+        "first_sentence_chars": 20,
+        "first_sentence_words": 4,
+        "n_sentences": 1,
+        "early_turn_end": false,
+        "truncated": false,
+        "capped": false,
+        "post_turn_ms": 5946.85518299957,
+        "wait_ms": 1363.954530999763,
+        "ttfa_ms": 7310.809713999333,
+        "stages_ms": {
+          "wait": 1363.954530999763,
+          "asr": 1250.696881001204,
+          "llm": 511.1362099996768,
+          "tts": 4184.868639997148,
+          "output": 0.15345200154115446
+        },
+        "chunk_chars": [
+          20
+        ],
+        "n_chunks": 1,
+        "tts_failures": 0,
+        "gaps_ms": [],
+        "n_gaps": 0,
+        "gap_kinds": [],
+        "underflows": 0,
+        "spec_hits": 1,
+        "spec_misses": 0,
+        "spec_skipped": 0,
+        "rep": 2,
+        "pools": "separate",
+        "early": true
+      },
+      {
+        "mode": "sentence",
+        "turn": 1,
+        "heard_chars": 21,
+        "heard_words": 4,
+        "first_sentence_chars": 41,
+        "first_sentence_words": 9,
+        "n_sentences": 2,
+        "early_turn_end": false,
+        "truncated": false,
+        "capped": true,
+        "post_turn_ms": 4293.601117002254,
+        "wait_ms": 17502.930435999588,
+        "ttfa_ms": 21796.53155300184,
+        "stages_ms": {
+          "wait": 17502.930435999588,
+          "asr": 2.0306660007918254,
+          "llm": 434.55289600024116,
+          "tts": 3856.667126001412,
+          "output": 0.3504289998090826
+        },
+        "chunk_chars": [
+          41,
+          41
+        ],
+        "n_chunks": 2,
+        "tts_failures": 0,
+        "gaps_ms": [
+          804.8333333333334
+        ],
+        "n_gaps": 1,
+        "gap_kinds": [
+          "boundary"
+        ],
+        "underflows": 0,
+        "spec_hits": 1,
+        "spec_misses": 0,
+        "spec_skipped": 0,
+        "rep": 2,
+        "pools": "separate",
+        "early": true
+      },
+      {
+        "mode": "sentence",
+        "turn": 2,
+        "heard_chars": 16,
+        "heard_words": 3,
+        "first_sentence_chars": 60,
+        "first_sentence_words": 11,
+        "n_sentences": 1,
+        "early_turn_end": false,
+        "truncated": false,
+        "capped": true,
+        "post_turn_ms": 4547.749630000908,
+        "wait_ms": 14486.793830001261,
+        "ttfa_ms": 19034.54346000217,
+        "stages_ms": {
+          "wait": 14486.793830001261,
+          "asr": 2.7078889979748055,
+          "llm": 542.4870830029249,
+          "tts": 4002.3404719977407,
+          "output": 0.2141860022675246
+        },
+        "chunk_chars": [
+          60
+        ],
+        "n_chunks": 1,
+        "tts_failures": 0,
+        "gaps_ms": [],
+        "n_gaps": 0,
+        "gap_kinds": [],
+        "underflows": 0,
+        "spec_hits": 1,
+        "spec_misses": 0,
+        "spec_skipped": 0,
+        "rep": 2,
+        "pools": "separate",
+        "early": true
+      },
+      {
+        "mode": "sentence",
+        "turn": 3,
+        "heard_chars": 30,
+        "heard_words": 5,
+        "first_sentence_chars": 17,
+        "first_sentence_words": 3,
+        "n_sentences": 2,
+        "early_turn_end": true,
+        "truncated": false,
+        "capped": false,
+        "post_turn_ms": 4298.313293002138,
+        "wait_ms": -2857.938490000379,
+        "ttfa_ms": 1440.3748030017596,
+        "stages_ms": {
+          "wait": -2857.938490000379,
+          "asr": 489.7171070006152,
+          "llm": 364.4612310017692,
+          "tts": 3443.75045400011,
+          "output": 0.38450099964393303
+        },
+        "chunk_chars": [
+          17,
+          42
+        ],
+        "n_chunks": 2,
+        "tts_failures": 0,
+        "gaps_ms": [
+          2652.75
+        ],
+        "n_gaps": 1,
+        "gap_kinds": [
+          "boundary"
+        ],
+        "underflows": 0,
+        "spec_hits": 1,
+        "spec_misses": 0,
+        "spec_skipped": 0,
+        "rep": 2,
+        "pools": "separate",
+        "early": true
+      },
+      {
+        "mode": "sentence",
+        "turn": 4,
+        "heard_chars": 79,
+        "heard_words": 15,
+        "first_sentence_chars": 57,
+        "first_sentence_words": 11,
+        "n_sentences": 1,
+        "early_turn_end": true,
+        "truncated": false,
+        "capped": false,
+        "post_turn_ms": 4343.638523998379,
+        "wait_ms": -5009.962182000891,
+        "ttfa_ms": -666.3236580025114,
+        "stages_ms": {
+          "wait": -5009.962182000891,
+          "asr": 193.41558299856842,
+          "llm": 627.1671559989045,
+          "tts": 3522.865063001518,
+          "output": 0.19072199938818812
+        },
+        "chunk_chars": [
+          57
+        ],
+        "n_chunks": 1,
+        "tts_failures": 0,
+        "gaps_ms": [],
+        "n_gaps": 0,
+        "gap_kinds": [],
+        "underflows": 0,
+        "spec_hits": 1,
+        "spec_misses": 0,
+        "spec_skipped": 0,
+        "rep": 2,
+        "pools": "separate",
+        "early": true
+      },
+      {
+        "mode": "sentence",
+        "turn": 0,
+        "heard_chars": 2,
+        "heard_words": 1,
+        "first_sentence_chars": 20,
+        "first_sentence_words": 4,
+        "n_sentences": 2,
+        "early_turn_end": false,
+        "truncated": false,
+        "capped": false,
+        "post_turn_ms": 4506.41439500032,
+        "wait_ms": 1289.5184340013657,
+        "ttfa_ms": 5795.932829001686,
+        "stages_ms": {
+          "wait": 1289.5184340013657,
+          "asr": 1103.4816879982827,
+          "llm": 419.56420600035926,
+          "tts": 2983.0323870010034,
+          "output": 0.33611400067457
+        },
+        "chunk_chars": [
+          20,
+          19
+        ],
+        "n_chunks": 2,
+        "tts_failures": 0,
+        "gaps_ms": [
+          357.0416666666667
+        ],
+        "n_gaps": 1,
+        "gap_kinds": [
+          "boundary"
+        ],
+        "underflows": 0,
+        "spec_hits": 1,
+        "spec_misses": 0,
+        "spec_skipped": 0,
+        "rep": 3,
+        "pools": "separate",
+        "early": true
+      },
+      {
+        "mode": "sentence",
+        "turn": 1,
+        "heard_chars": 21,
+        "heard_words": 4,
+        "first_sentence_chars": 41,
+        "first_sentence_words": 9,
+        "n_sentences": 2,
+        "early_turn_end": false,
+        "truncated": false,
+        "capped": true,
+        "post_turn_ms": 4548.624754999764,
+        "wait_ms": 17497.37475999791,
+        "ttfa_ms": 22045.999514997675,
+        "stages_ms": {
+          "wait": 17497.37475999791,
+          "asr": 2.9601610003737733,
+          "llm": 512.9592939993017,
+          "tts": 4032.3879700008547,
+          "output": 0.3173299992340617
+        },
+        "chunk_chars": [
+          41,
+          37
+        ],
+        "n_chunks": 2,
+        "tts_failures": 0,
+        "gaps_ms": [],
+        "n_gaps": 0,
+        "gap_kinds": [],
+        "underflows": 0,
+        "spec_hits": 1,
+        "spec_misses": 0,
+        "spec_skipped": 0,
+        "rep": 3,
+        "pools": "separate",
+        "early": true
+      },
+      {
+        "mode": "sentence",
+        "turn": 2,
+        "heard_chars": 16,
+        "heard_words": 3,
+        "first_sentence_chars": 55,
+        "first_sentence_words": 11,
+        "n_sentences": 1,
+        "early_turn_end": false,
+        "truncated": false,
+        "capped": true,
+        "post_turn_ms": 8918.68684200017,
+        "wait_ms": 14479.896450000524,
+        "ttfa_ms": 23398.583292000694,
+        "stages_ms": {
+          "wait": 14479.896450000524,
+          "asr": 2.737258000706788,
+          "llm": 548.0272450004122,
+          "tts": 8367.728061999514,
+          "output": 0.19427699953666888
+        },
+        "chunk_chars": [
+          55
+        ],
+        "n_chunks": 1,
+        "tts_failures": 0,
+        "gaps_ms": [],
+        "n_gaps": 0,
+        "gap_kinds": [],
+        "underflows": 0,
+        "spec_hits": 1,
+        "spec_misses": 0,
+        "spec_skipped": 0,
+        "rep": 3,
+        "pools": "separate",
+        "early": true
+      },
+      {
+        "mode": "sentence",
+        "turn": 3,
+        "heard_chars": 30,
+        "heard_words": 5,
+        "first_sentence_chars": 17,
+        "first_sentence_words": 3,
+        "n_sentences": 2,
+        "early_turn_end": true,
+        "truncated": false,
+        "capped": false,
+        "post_turn_ms": 4767.137646002084,
+        "wait_ms": -2863.990242,
+        "ttfa_ms": 1903.147404002084,
+        "stages_ms": {
+          "wait": -2863.990242,
+          "asr": 678.8649920017633,
+          "llm": 319.2448729969328,
+          "tts": 3768.531472000177,
+          "output": 0.49630900321062654
+        },
+        "chunk_chars": [
+          17,
+          42
+        ],
+        "n_chunks": 2,
+        "tts_failures": 0,
+        "gaps_ms": [
+          67.08333333333333
+        ],
+        "n_gaps": 1,
+        "gap_kinds": [
+          "boundary"
+        ],
+        "underflows": 0,
+        "spec_hits": 1,
+        "spec_misses": 0,
+        "spec_skipped": 0,
+        "rep": 3,
+        "pools": "separate",
+        "early": true
+      },
+      {
+        "mode": "sentence",
+        "turn": 4,
+        "heard_chars": 79,
+        "heard_words": 15,
+        "first_sentence_chars": 39,
+        "first_sentence_words": 7,
+        "n_sentences": 2,
+        "early_turn_end": true,
+        "truncated": false,
+        "capped": false,
+        "post_turn_ms": 4102.682159998949,
+        "wait_ms": -5069.30781399933,
+        "ttfa_ms": -966.6256540003815,
+        "stages_ms": {
+          "wait": -5069.30781399933,
+          "asr": 0.7469910015061032,
+          "llm": 489.2884490000142,
+          "tts": 3612.254388997826,
+          "output": 0.3923309996025637
+        },
+        "chunk_chars": [
+          39,
+          54
+        ],
+        "n_chunks": 2,
+        "tts_failures": 0,
+        "gaps_ms": [
+          16628.416666666668
+        ],
+        "n_gaps": 1,
+        "gap_kinds": [
+          "boundary"
+        ],
+        "underflows": 0,
+        "spec_hits": 1,
+        "spec_misses": 0,
+        "spec_skipped": 0,
+        "rep": 3,
+        "pools": "separate",
+        "early": true
+      }
+    ]
+  }
+}
