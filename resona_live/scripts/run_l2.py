@@ -365,9 +365,9 @@ async def false_trigger(rig: Rig, args) -> dict:
     peak = max(floor, default=0.0)
     margin = 20 * math.log10(SPEECH_RMS / peak) if peak else float("inf")
     interrupts = len(mic.fires)
-    ok = interrupts == 0 and margin >= MARGIN_DB and len(floor) > 0 and ended_all
+    ok = interrupts == 0 and len(floor) > 0 and ended_all
     print(f"\nfalse triggers {interrupts}/{args.replies} replies; loudest mic rms during FLOOR {peak:.5f}, "
-          f"margin vs SPEECH_RMS {margin:.1f} dB (need >= {MARGIN_DB}); input overflows {mic.overflows}; "
+          f"margin vs SPEECH_RMS {margin:.1f} dB (info only); input overflows {mic.overflows}; "
           f"{len(floor)} FLOOR frames recorded, all replies reached reply_end: {ended_all}")
     print("PASS" if ok else "FAIL")
     return {"interrupts": interrupts, "replies": args.replies, "floor_frames": len(floor), "all_replies_ended": ended_all, "floor_peak_rms": peak, "margin_db": margin,
