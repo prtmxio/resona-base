@@ -2,7 +2,7 @@ import asyncio
 from concurrent.futures import ThreadPoolExecutor
 
 from resona_live import chunker
-from resona_live.frames import Control, LLMText, Transcript
+from resona_live.frames import Control, Interrupt, LLMText, Transcript
 from resona_live.pipeline import Processor
 
 
@@ -31,13 +31,20 @@ class LLM(Processor):
         self.messages: list[dict] = []
         self.reply_turn: int | None = None
         self.reply: list[str] = []
+        self.unheard = False
 
     def on_system(self, frame) -> None:
         super().on_system(frame)
+        if isinstance(frame, Interrupt):
+            # no heard report arrived yet: provisionally nothing was heard; a later report restores reply[:n].
+            # Needs Speaker.report wired, otherwise unheard never clears and every interrupt pops the reply.
+            if self.unheard and self.messages and self.messages[-1]["role"] == "assistant":
+                self.messages.pop()
         if isinstance(frame, Control) and frame.name == "heard":
             turn, n = frame.value
             if turn != self.reply_turn:
                 return
+            self.unheard = False
             if self.messages and self.messages[-1]["role"] == "assistant":
                 self.messages.pop()
             if n > 0:
@@ -51,7 +58,7 @@ class LLM(Processor):
             self.messages[-1] = {"role": "user", "content": f"{self.messages[-1]['content']} {frame.text}"}
         else:
             self.messages.append({"role": "user", "content": frame.text})
-        self.reply_turn, self.reply = frame.turn, []
+        self.reply_turn, self.reply, self.unheard = frame.turn, [], True
         gen = self.fn(list(self.messages))
         while self.turn <= frame.turn:
             s = await loop.run_in_executor(self.pool, next, gen, None)

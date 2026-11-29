@@ -50,9 +50,9 @@ class _SpeakerBase(Processor):
             self._reply_turn = turn
             self.cut_dac = None
 
-    def _report_heard(self, interrupt: Interrupt, reply_turn: int, heard: int) -> None:
+    def _report_heard(self, turn: int, reply_turn: int, heard: int) -> None:
         if self.report is not None:
-            asyncio.get_running_loop().call_soon(self.report, Control(interrupt.turn, "heard", (reply_turn, heard)))
+            asyncio.get_running_loop().call_soon(self.report, Control(turn, "heard", (reply_turn, heard)))
 
     def _finish_reply(self, interrupted: bool = False) -> None:
         self.replies.append(
@@ -92,7 +92,7 @@ class Speaker(_SpeakerBase):
                     return
                 self._cut = True
                 heard = self._heard
-            self._report_heard(frame, reply_turn, heard)
+            self._report_heard(frame.turn, reply_turn, heard)
 
     async def run(self) -> None:
         import sounddevice as sd
@@ -148,6 +148,7 @@ class Speaker(_SpeakerBase):
         now = time.perf_counter()
         out = np.zeros(frames, dtype=np.float32)
         drained = False
+        ack = None
         with self.lock:
             if status.output_underflow:
                 self.underflows += 1
@@ -183,6 +184,8 @@ class Speaker(_SpeakerBase):
                 self._pending_end = False
                 self._started = False
                 self._gap_run = 0
+                if self._reply_turn is not None:
+                    ack = Control(self.turn, "heard", (self._reply_turn, self._heard))
                 self._heard = 0
                 self._reply_turn = None
                 self._finish_reply()
@@ -191,6 +194,8 @@ class Speaker(_SpeakerBase):
         if drained and self.loop is not None:
             delay = (self.stream.latency if self.stream is not None else 0) + 0.15
             self.loop.call_soon_threadsafe(self.loop.call_later, delay, self.gate.set)
+            if ack is not None and self.report is not None:
+                self.loop.call_soon_threadsafe(self.report, ack)
 
 
 class SimSpeaker(_SpeakerBase):
@@ -214,7 +219,7 @@ class SimSpeaker(_SpeakerBase):
             self._play_end = None
             self._markers.clear()
             self._wake.set()
-            self._report_heard(frame, reply_turn, heard)
+            self._report_heard(frame.turn, reply_turn, heard)
 
     async def process(self, frame):
         if isinstance(frame, TTSAudio):
@@ -238,10 +243,13 @@ class SimSpeaker(_SpeakerBase):
                     await asyncio.wait_for(self._wake.wait(), max(0.0, self._play_end - self.clock()))
             if self.turn > frame.turn:
                 return
+            reply_turn, self._reply_turn = self._reply_turn, None
+            heard = max((v[1] for _, v in self._markers), default=0)
             self._play_end = None
             self._markers.clear()
-            self._reply_turn = None
             self._finish_reply()
             self.gate.set()
+            if reply_turn is not None:
+                self._report_heard(self.turn, reply_turn, heard)
         return
         yield

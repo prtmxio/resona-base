@@ -236,6 +236,10 @@ def test_empty_reply_not_added_to_history():
     assert llm.messages == [{"role": "user", "content": "hi"}]
 
 
+def user(text):
+    return {"role": "user", "content": text}
+
+
 def three(messages):
     yield "first sentence is here."
     yield "second sentence is here."
@@ -281,6 +285,41 @@ def test_heard_for_unrelated_turn_is_ignored():
     before = list(llm.messages)
     llm.on_system(Control(1, "heard", (5, 1)))
     assert llm.messages == before
+
+
+def test_interrupt_after_full_reply_without_heard_pops_it_then_heard_restores_n():
+    llm = replied()
+    llm.on_system(Interrupt(1))
+    assert llm.messages == [user("hi")]
+    llm.on_system(Interrupt(2))
+    assert llm.messages == [user("hi")]
+    llm.on_system(Control(2, "heard", (0, 2)))
+    assert llm.messages == [user("hi"), {"role": "assistant", "content": "first sentence is here. second sentence is here."}]
+    llm.on_system(Control(2, "heard", (0, 2)))
+    assert len(llm.messages) == 2
+
+
+def test_interrupt_after_drain_ack_does_not_trim():
+    llm = replied()
+    llm.on_system(Control(0, "heard", (0, 3)))
+    before = list(llm.messages)
+    llm.on_system(Interrupt(1))
+    assert llm.messages == before
+
+
+def test_heard_for_other_turn_does_not_clear_unheard():
+    llm = replied()
+    llm.on_system(Control(0, "heard", (5, 3)))
+    llm.on_system(Interrupt(1))
+    assert llm.messages == [user("hi")]
+
+
+def test_interrupt_while_generating_leaves_history_to_process():
+    llm = LLM(pool(), three, chunk=False)
+    llm.messages.append(user("hi"))
+    llm.reply_turn, llm.unheard = 0, True
+    llm.on_system(Interrupt(1))
+    assert llm.messages == [user("hi")]
 
 
 def test_consecutive_user_transcripts_merge():

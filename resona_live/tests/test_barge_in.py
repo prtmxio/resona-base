@@ -49,7 +49,7 @@ def assistant(n):
     return {"role": "assistant", "content": " ".join(REPLY[:n])}
 
 
-def trial(kind: str, rng: random.Random) -> dict:
+def trial(kind: str, rng: random.Random, fast: bool = False) -> dict:
     gate = asyncio.Event()
     gate.set()
     events, accepted, mic_audio, transcripts, turn_ends, calls = [], [], [], [], [], []
@@ -61,21 +61,32 @@ def trial(kind: str, rng: random.Random) -> dict:
             time.sleep(0.1)
         return f"u{k}"
 
+    synth_calls = [0]
+
+    def synth(text, profile, language):
+        synth_calls[0] += 1
+        if fast and synth_calls[0] == 1:
+            time.sleep(0.1)
+        yield from fake_synth(text, profile, language)
+
     def generate(messages):
         calls.append(list(messages))
-        time.sleep(THINK_S)
+        time.sleep(0 if fast else THINK_S)
         for s in REPLY if len(calls) == 1 or kind == "asr" else REPLY[:1]:
             yield s
-            time.sleep(GAP_S)
+            time.sleep(0 if fast else GAP_S)
 
     async def go():
         mic = MicSource(gate)
         turn = Turn(pool(), lambda a, sr: True, gate=gate)
         asr = ASR(pool(), asr_fn)
         llm = LLM(pool(), generate, target_chars=10, min_words=2)
-        tts = TTS(pool(), None, fn=fake_synth)
+        tts = TTS(pool(), None, fn=synth)
         spk = SimSpeaker(gate)
         pipe = Pipeline(mic, turn, asr, llm, tts, spk)
+        if fast:
+            for p in pipe.procs[3:]:
+                p.inbox = asyncio.Queue()
 
         def broadcast(frame):
             events.append((frame, len(accepted)))
@@ -148,7 +159,9 @@ def check(kind: str, r: dict) -> None:
     mic, spk = r["mic"], r["spk"]
     new = mic.turn
     interrupts = [(f, n) for f, n in r["events"] if isinstance(f, Interrupt)]
-    heard = [f.value for f, _ in r["events"] if isinstance(f, Control) and f.name == "heard"]
+    reports = [f.value for f, _ in r["events"] if isinstance(f, Control) and f.name == "heard"]
+    heard = [v for v in reports if v[0] != new]
+    assert [v for v in reports if v[0] == new] in ([], [(new, 4 if kind == "asr" else 1)])
     want = 0 if kind == "control" else 1
     assert len(interrupts) == want and sum(fire[2] for fire in mic.fires) == want
     if interrupts:
@@ -158,7 +171,7 @@ def check(kind: str, r: dict) -> None:
         assert heard == []
         assert r["calls"][-1] == [user("u0 u1")]
     elif kind == "control":
-        assert heard == []
+        assert heard == [(new - 1, 4)]
         assert r["calls"][-1] == [user("u0"), assistant(4), user("u1")]
     else:
         assert len(heard) == 1 and heard[0][0] == 1 and heard[0][1] in POINTS[kind][2]
@@ -190,6 +203,14 @@ def test_barge_in_30_trials():
         except AssertionError as e:
             failures.append((i, kind, str(e)[:300]))
     assert not failures, f"{30 - len(failures)}/30 passed: {failures}"
+
+
+def test_fast_llm_history_keeps_only_what_was_heard():
+    rng = random.Random(3)
+    for kind in ("think", "early", "think", "early"):
+        r = trial(kind, rng, fast=True)
+        assert len(r["calls"][0]) == 1
+        check(kind, r)
 
 
 def test_asr_interrupt_while_blocked_in_pool_carries_and_emits_nothing():

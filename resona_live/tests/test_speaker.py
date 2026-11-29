@@ -319,3 +319,67 @@ def test_sim_no_reply_no_report():
 
     asyncio.run(go())
     assert reports == []
+
+
+def test_drain_reports_total_heard():
+    async def go():
+        reports = []
+        sp = Speaker(asyncio.Event())
+        sp.report = reports.append
+        sp.loop = asyncio.get_running_loop()
+        sp.stream = SimpleNamespace(latency=0.0)
+        sp.turn = 2
+        for f in (
+            TTSAudio(0, tone(20)), Control(0, "sentence_end", (0, 1)),
+            TTSAudio(0, tone(20)), Control(0, "sentence_end", (0, 2)), Control(0, "reply_end"),
+        ):
+            async for _ in sp.process(f):
+                pass
+        cb(sp, 3)
+        await asyncio.sleep(0)
+        assert reports == [Control(2, "heard", (0, 2))]
+        cb(sp)
+        await asyncio.sleep(0)
+        assert len(reports) == 1
+
+    asyncio.run(go())
+
+
+def test_drain_without_report_sends_nothing():
+    async def go():
+        sp = Speaker(asyncio.Event())
+        sp.loop = asyncio.get_running_loop()
+        sp.stream = SimpleNamespace(latency=0.0)
+        for f in (TTSAudio(0, tone(20)), Control(0, "reply_end")):
+            async for _ in sp.process(f):
+                pass
+        cb(sp, 2)
+        await asyncio.sleep(0)
+        assert len(sp.replies) == 1
+
+    asyncio.run(go())
+
+
+def test_sim_drain_reports_total_heard_and_none_without_report():
+    now = [0.0]
+
+    async def run_reply(report):
+        sp = SimSpeaker(asyncio.Event(), clock=lambda: now[0])
+        sp.report = report
+        for t, f in (
+            (0.0, TTSAudio(0, tone(100))), (0.0, Control(0, "sentence_end", (0, 1))),
+            (0.0, TTSAudio(0, tone(100))), (0.0, Control(0, "sentence_end", (0, 2))),
+        ):
+            now[0] = t
+            async for _ in sp.process(f):
+                pass
+        now[0] = 0.5
+        async for _ in sp.process(Control(0, "reply_end")):
+            pass
+        await asyncio.sleep(0)
+        assert sp.gate.is_set()
+
+    reports = []
+    asyncio.run(run_reply(reports.append))
+    assert reports == [Control(0, "heard", (0, 2))]
+    asyncio.run(run_reply(None))
