@@ -12,7 +12,7 @@ import traceback
 from pathlib import Path
 
 import numpy as np
-from run_l1 import PROFILES_DIR, REPLY_TIMEOUT_S, make_pools, pct, real_fns, tap, warmup
+from run_l1 import DEFAULT_CLIPS, PROFILES_DIR, REPLY_TIMEOUT_S, fake_clips, load_clips, make_pools, pct, real_fns, tap, warmup
 
 from resona_live.audio import select_audio_device
 from resona_live.frames import MIC_SR, TTS_SR, Control, Interrupt, Transcript, TTSAudio, TurnEnd
@@ -39,6 +39,16 @@ RESET_TRIES = 3
 CTX_FRAMES = 40
 TRACE_FRAMES = round(0.1 * MIC_SR / FRAME)
 MAX_FALSE_REPLIES = 3
+NEW_CALL_TIMEOUT_S = 20
+FIRST_AUDIO_TIMEOUT_S = 60
+FIRST_CALL_TIMEOUT_S = 15
+WORKERS_IDLE_TIMEOUT_S = 15
+AUTO_DEADLINE_S = 25 * 60
+TRIAL_TIMEOUT_S = 120
+LATE_MAX = 0.25
+PAUSE_FRAMES = 12
+FRAME_MS = FRAME * 1000 // MIC_SR
+INPUT_LATENCY_MS = 25
 PROMPT = "Tell me a short story about a lighthouse keeper in about four sentences."
 
 REPLY = [f"Sentence {i} here, then {i} more, and {i} end." for i in range(1, 5)]
@@ -47,6 +57,11 @@ THINK_S = 0.06
 GAP_S = 0.02
 LOUD = 0.3 * np.ones(FRAME, dtype=np.float32)
 QUIET = np.zeros(FRAME, dtype=np.float32)
+
+# auto mode: seconds after first audio (early, mid) or after reply start (think); drain is remaining queued audio;
+# the injected segment runs at least `segment` s and ends at the first 0.3 s pause up to `max` s, then `tail` s of silence
+AUTO_TIMING = {"think": 0.2, "early": (0, 0.4), "mid": (1.0, 2.5), "drain": 0.45, "segment": 1.2, "max": 3.0, "tail": 2.0}
+FAKE_AUTO_TIMING = {"think": 0.1, "early": (0, 0.1), "mid": (0.2, 0.5), "drain": 0.45, "segment": 0.6, "max": 0.6, "tail": 0.6, "piece": 0.1}
 
 # sim only: fire window in seconds after first audio; think fires while the LLM is still thinking
 POINTS = {"think": None, "early": (0.01, 0.05), "mid": (0.15, 0.21), "boundary": (0.237, 0.243),
@@ -91,8 +106,8 @@ def refuse_if_busy() -> None:
 
 
 class Rig:
-    def __init__(self, fns: dict, profile, fake: bool, device=None, knobs: dict | None = None):
-        self.fake, self.knobs = fake, knobs
+    def __init__(self, fns: dict, profile, fake: bool, device=None, knobs: dict | None = None, auto: bool = False):
+        self.fake, self.knobs, self.auto = fake, knobs, auto
         self.gate = asyncio.Event()
         self.gate.set()
         pools = make_pools("separate")
@@ -107,16 +122,20 @@ class Rig:
         self.turn_ends, self.transcripts, self.calls, self.replies = [], [], [], []
         self.levels: list[tuple[bool, float]] = []
         self.fire_ctx: list[dict] = []
+        self.snaps: list[tuple[float, str, list[dict]]] = []
+        self.llm_inflight = 0
         self.cut_block = None
         self.task = None
         self.mic.broadcast = self.spk.report = self.broadcast
-        if fake:
+        if fake or auto:
             self.mic.run = self.mic.listen
         self._tap()
 
     def broadcast(self, frame) -> None:
         self.events.append((time.perf_counter(), frame))
         self.pipe.broadcast(frame)
+        if isinstance(frame, Interrupt) or (isinstance(frame, Control) and frame.name == "heard"):
+            self.snaps.append((time.perf_counter(), "interrupt" if isinstance(frame, Interrupt) else "heard", [dict(x) for x in self.llm.messages]))
 
     def _tap(self) -> None:
         tap(self.turn, lambda f: self.turn_ends.append(f.turn) if isinstance(f, TurnEnd) else None)
@@ -148,9 +167,17 @@ class Rig:
             self.replies.append(sentences)
 
             def gen():
-                for s in fn(messages):
-                    sentences.append(s)
-                    yield s
+                self.llm_inflight += 1
+                inner = fn(messages)
+                try:
+                    for s in inner:
+                        sentences.append(s)
+                        yield s
+                finally:
+                    try:
+                        inner.close()
+                    finally:
+                        self.llm_inflight -= 1
 
             return gen()
 
@@ -167,7 +194,7 @@ class Rig:
             self.spk._callback = recording
 
     def mark(self) -> dict:
-        return {k: len(getattr(self, k)) for k in ("events", "audio_in", "reply_ends", "turn_ends", "transcripts", "calls")}
+        return {k: len(getattr(self, k)) for k in ("events", "audio_in", "reply_ends", "turn_ends", "transcripts", "calls", "snaps")}
 
     def until(self, pred, timeout: float):
         return until(pred, timeout, self.task)
@@ -177,6 +204,17 @@ class Rig:
         self.mic.turn += 1
         self.gate.clear()
         await self.llm.inbox.put(Transcript(self.mic.turn, prompt))
+
+    async def workers_idle(self, timeout: float) -> bool:
+        deadline = time.perf_counter() + timeout
+        if not await self.until(lambda: self.llm_inflight == 0, timeout):
+            return False
+        # a no-op queued on the single-worker TTS pool returns only after every render submitted before it
+        try:
+            await asyncio.wait_for(asyncio.get_running_loop().run_in_executor(self.tts.pool, lambda: None), max(0.0, deadline - time.perf_counter()))
+        except TimeoutError:
+            return False
+        return True
 
     def speaker_idle(self) -> bool:
         return self.spk._play_end is None if self.fake else not (self.spk._started or self.spk.queue)
@@ -213,8 +251,8 @@ class Rig:
         return False
 
     def startup_line(self) -> str:
-        return (f"mic stream latency {self.mic.latency * 1000:.0f} ms, output stream latency "
-                f"{self.spk.stream.latency * 1000:.0f} ms")
+        mic = "" if self.auto else f"mic stream latency {self.mic.latency * 1000:.0f} ms, "
+        return f"{mic}output stream latency {self.spk.stream.latency * 1000:.0f} ms"
 
 
 async def feed(rig: Rig, blocks) -> None:
@@ -268,7 +306,7 @@ def first_word(text: str) -> str:
     return re.sub(r"\W", "", words[0]).lower() if words else ""
 
 
-async def run_trial(rig: Rig, kind: str, cue) -> dict:
+async def run_trial(rig: Rig, kind: str, cue, judge=None) -> dict:
     mic, spk = rig.mic, rig.spk
     m, f0 = rig.mark(), len(mic.fires)
     spk.cut_dac, rig.cut_block = None, None
@@ -283,7 +321,7 @@ async def run_trial(rig: Rig, kind: str, cue) -> dict:
 
     cue_task, watch_task = asyncio.create_task(cue(rig, kind)), asyncio.create_task(watch_cut())
     try:
-        return await judge_trial(rig, kind, m, f0, cue_task, cuts)
+        return await (judge or judge_trial)(rig, kind, m, f0, cue_task, cuts)
     finally:
         cue_task.cancel()
         watch_task.cancel()
@@ -352,14 +390,175 @@ async def reopen(rig: Rig) -> None:
         raise RuntimeError(f"gate did not reopen within {REPLY_TIMEOUT_S} s; the previous reply may still be playing")
 
 
+def remaining_s(spk) -> float:
+    if isinstance(spk, SimSpeaker):
+        return 0.0 if spk._play_end is None else max(0.0, spk._play_end - spk.clock())
+    with spk.lock:
+        return sum(len(data) - pos for data, pos in spk.queue if data is not None) / TTS_SR
+
+
+def heard_now(spk) -> int:
+    if isinstance(spk, SimSpeaker):
+        now = spk.clock()
+        return max((v[1] for t, v in spk._markers if t <= now), default=0)
+    return spk._heard
+
+
+def injection_ready(kind: str, queued: bool, remaining: float, drain_s: float) -> bool:
+    return queued and (kind == "last" or remaining <= drain_s)
+
+
+def speech_frames(clip: np.ndarray, segment_s: float, tail_s: float, max_s: float | None = None) -> list[np.ndarray]:
+    n = len(clip) // FRAME
+    frames = clip[: n * FRAME].reshape(n, FRAME)  # (T,) -> (n, FRAME)
+    levels = [rms(f) for f in frames]
+    start = next((i for i in range(n) if levels[i] >= SPEECH_RMS and longest_run(levels[i : i + 2 * MIN_FRAMES]) >= MIN_FRAMES), None)
+    if start is None:
+        raise ValueError("clip has no speech run long enough to fire the detector")
+    lo, hi = start + round(segment_s * MIC_SR / FRAME), start + round((max_s or segment_s) * MIC_SR / FRAME)
+    end = next((i for i in range(lo, min(hi, n) + 1) if i + PAUSE_FRAMES <= n and all(l < SPEECH_RMS for l in levels[i : i + PAUSE_FRAMES])), lo)
+    return list(frames[start:end]) + [QUIET] * round(tail_s * MIC_SR / FRAME)
+
+
+def usable_clips(names: list[str], clips: list[np.ndarray], timing: dict) -> list[tuple[str, list]]:
+    out = []
+    for name, clip in zip(names, clips):
+        try:
+            out.append((name, speech_frames(clip, timing["segment"], timing["tail"], timing["max"])))
+        except ValueError:
+            print(f"skipping clip {name}: no speech run long enough to fire the detector")
+    if not out:
+        raise ValueError("no usable clip")
+    return out
+
+
+async def auto_cue(rig: Rig, kind: str, rng: random.Random, name: str, frames: list, timing: dict, calls0: int) -> dict:
+    spk, turn = rig.spk, rig.mic.turn
+
+    def queued() -> bool:
+        return turn in rig.reply_ends
+
+    def wait(pred, timeout=60):
+        return rig.until(lambda: pred() or (queued() and remaining_s(spk) <= 0), timeout)
+
+    if kind == "think":
+        if not await rig.until(lambda: len(rig.calls) > calls0, FIRST_CALL_TIMEOUT_S):
+            return {"clip": name, "abort": f"no generate call for the reply within {FIRST_CALL_TIMEOUT_S} s"}
+        await asyncio.sleep(timing["think"])
+    else:
+        if not await rig.until(lambda: spk.first_audio is not None, FIRST_AUDIO_TIMEOUT_S):
+            return {"clip": name, "abort": f"no first audio within {FIRST_AUDIO_TIMEOUT_S} s"}
+        if kind in ("early", "mid"):
+            lo, hi = timing[kind]
+            await asyncio.sleep(max(0.0, spk.first_audio + rng.uniform(lo, hi) - time.perf_counter()))
+        elif kind == "boundary":
+            heard = heard_now(spk)
+            await wait(lambda: heard_now(spk) > heard)
+        else:
+            await wait(lambda: injection_ready(kind, queued(), remaining_s(spk), timing["drain"]))
+    info = {"clip": name, "remaining_s": remaining_s(spk)}
+    await feed(rig, frames)
+    return info
+
+
+def is_late(was_interrupt: bool, cut: float | None, finished: bool) -> bool:
+    return finished and (not was_interrupt or cut is None)
+
+
+async def judge_auto(rig: Rig, kind: str, m: dict, f0: int, cue_task, cuts: list) -> dict:
+    mic = rig.mic
+    info = await cue_task
+    row = {"kind": kind, "clip": info["clip"], "remaining_s": info.get("remaining_s"), "late": False, "slow": False,
+           "relisten": None, "relisten_reasons": []}
+    if info.get("abort"):
+        return {**row, "clean": False, "reasons": [info["abort"]]}
+    if not await rig.until(lambda: len(mic.fires) > f0, FIRE_TIMEOUT_S):
+        return {**row, "clean": False, "reasons": ["no speech detected"]}
+    new = mic.turn
+    onset, t_fire, was_interrupt = mic.fires[f0]
+    ctx = rig.fire_ctx[f0]
+    acked = any(t < t_fire and isinstance(f, Control) and f.name == "heard" for t, f in rig.events[m["events"]:])
+    finished = acked and not ctx.get("playing", True) and not ctx.get("queue_len", 1)
+
+    def heard_n():
+        return next((f.value[1] for t, f in rig.events[m["events"]:] if t >= t_fire and isinstance(f, Control) and f.name == "heard"), None)
+
+    await rig.until(lambda: heard_n() is not None, 0.3)
+    heard = heard_n()
+    if heard is not None:
+        await rig.until(lambda: cuts, 1.0)
+    cut = cuts[0] if cuts else None
+    row.update(turn=new, heard=heard, detect_ms=(t_fire - onset) * 1000)
+    if is_late(was_interrupt, cut, finished):
+        return {**row, "stop_ms": None, "out_ms": None, "fade_ok": None, "late": True, "clean": True, "reasons": []}
+    reasons = []
+    if not was_interrupt:
+        reasons.append("fire was not an interrupt (gate was open)")
+    if cut is None and kind != "think":
+        reasons.append("no cut recorded")
+    stale = [t for t, turn in rig.audio_in[m["audio_in"]:] if t > t_fire and turn < new]
+    if stale:
+        reasons.append(f"{len(stale)} old-turn TTSAudio enqueued after fire")
+    fade_ok = None if rig.fake else fade_is_clean(rig.cut_block)
+    if fade_ok is False:
+        reasons.append("fade tail not below 0.01")
+    snaps = rig.snaps[m["snaps"]:]
+    # the heard report lands after t_fire; the Interrupt is broadcast just before t_fire is stamped, so anchor it to the onset
+    since, want_kind = (t_fire, "heard") if heard is not None else (onset, "interrupt")
+    after = [msgs for t, k, msgs in snaps if k == want_kind and t >= since][:1]
+    if after:
+        user = {"role": "user", "content": PROMPT}
+        want = [user, {"role": "assistant", "content": " ".join(rig.replies[m["calls"]][:heard])}] if heard else [user]
+        if after[0] != want:
+            reasons.append(f"history after cut roles {[x['role'] for x in after[0]]} expected {[x['role'] for x in want]}, "
+                           f"content equal {[a == b for a, b in zip(after[0], want)]}")
+        if not alternates(after[0]):
+            reasons.append("history after cut: roles do not alternate")
+    stop_ms = (cut - onset) * 1000 if cut is not None else None
+    relisten = []
+    if not await rig.until(lambda: len(rig.calls) - m["calls"] >= 2, NEW_CALL_TIMEOUT_S):
+        relisten.append(f"no new generate call within {NEW_CALL_TIMEOUT_S} s of the cut")
+    if new not in rig.turn_ends[m["turn_ends"]:]:
+        relisten.append(f"no TurnEnd for the new turn within {NEW_CALL_TIMEOUT_S} s")
+    texts = [t for turn, t in rig.transcripts[m["transcripts"]:] if turn == new]
+    if not texts:
+        relisten.append("no transcript for the new turn")
+    elif len(rig.calls) - m["calls"] >= 2:
+        last = rig.calls[m["calls"] + 1]
+        user = {"role": "user", "content": PROMPT}
+        if heard:
+            want = [user, {"role": "assistant", "content": " ".join(rig.replies[m["calls"]][:heard])}, {"role": "user", "content": texts[0]}]
+        else:
+            want = [{"role": "user", "content": f"{PROMPT} {texts[0]}"}]
+        if last != want:
+            relisten.append(f"history seen by the new call roles {[x['role'] for x in last]} expected {[x['role'] for x in want]}, "
+                            f"content equal {[a == b for a, b in zip(last, want)]}")
+        if not alternates(last):
+            relisten.append("history seen by the new call: roles do not alternate")
+    if not rig.fake:
+        print(f"  asr: {texts!r}")
+    return {**row, "stop_ms": stop_ms, "out_ms": (cut - t_fire) * 1000 if cut is not None else None, "fade_ok": fade_ok,
+            "slow": stop_ms is not None and stop_ms > SLOW_MS, "clean": not reasons, "reasons": reasons,
+            "relisten": not relisten, "relisten_reasons": relisten}
+
+
 def fmt(v) -> str:
     return "-" if v is None else f"{v:.0f}"
 
 
-def summarize(rows: list[dict], fake: bool) -> dict:
+def summarize(rows: list[dict], fake: bool, auto: bool = False) -> dict:
     tag = "sim" if fake else "measured"
-    out = {"clean": sum(r["clean"] for r in rows), "n": len(rows), "failures": [(i, r["kind"], r["reasons"]) for i, r in enumerate(rows) if not r["clean"]]}
+    failures = [(i, r["kind"], r["reasons"]) for i, r in enumerate(rows) if not r["clean"]]
+    all_rows, rows = rows, [r for r in rows if not r.get("late")]
+    out = {"clean": sum(r["clean"] for r in rows), "n": len(rows), "late": len(all_rows) - len(rows), "failures": failures}
     print(f"\nclean {out['clean']}/{out['n']}")
+    if auto:
+        rl = [r for r in rows if r.get("relisten") is not None]
+        out["relisten"] = {"ok": sum(r["relisten"] for r in rl), "n": len(rl),
+                           "failures": [(i, r["kind"], r["relisten_reasons"]) for i, r in enumerate(all_rows) if r.get("relisten") is False]}
+        print(f"relisten {out['relisten']['ok']}/{out['relisten']['n']} (TurnEnd, ASR, new generate call, merged history; does not affect clean)")
+        print(f"late {out['late']}: drain/last trials where the reply had objectively finished before the fire (no cut possible); "
+              f"excluded from clean and the stats below")
     for key in ("stop_ms", "detect_ms", "out_ms"):
         vals = [r[key] for r in rows if r.get(key) is not None]
         med, p95 = pct(vals, (50, 95))
@@ -374,11 +573,13 @@ def summarize(rows: list[dict], fake: bool) -> dict:
     for kind in POINTS:
         rs = [r for r in rows if r["kind"] == kind]
         stops = [r["stop_ms"] for r in rs if r.get("stop_ms") is not None]
-        out["by_kind"][kind] = {"n": len(rs), "clean": sum(r["clean"] for r in rs), "stop_median": pct(stops, (50,))[0]}
-        print(f"  {kind:<8} clean {out['by_kind'][kind]['clean']}/{len(rs)} stop median {out['by_kind'][kind]['stop_median']:.0f}")
-    if not fake:
+        late = sum(r.get("late", False) for r in all_rows if r["kind"] == kind)
+        out["by_kind"][kind] = {"n": len(rs), "clean": sum(r["clean"] for r in rs), "late": late, "stop_median": pct(stops, (50,))[0]}
+        print(f"  {kind:<8} clean {out['by_kind'][kind]['clean']}/{len(rs)} late {late} stop median {out['by_kind'][kind]['stop_median']:.0f}")
+    if not fake and not auto:
         print("note: device cues for boundary/last/drain are approximate; these rows do not establish edge coverage")
     fades = [r.get("fade_ok") for r in rows]
+    out["fade_fail"] = sum(f is False for f in fades)
     out["fade"] = "n/a" if all(f is None for f in fades) else f"{sum(f is True for f in fades)}/{sum(f is not None for f in fades)}"
     print(f"fade tail below {FADE_ABS}: {out['fade']}")
     print(f"failures: {out['failures'] or 'none'}")
@@ -399,6 +600,80 @@ async def trials(rig: Rig, args, rng: random.Random, cue, result: dict) -> dict:
     if not args.fake:
         summary["input_overflows"] = rig.mic.overflows
         print(f"input overflows {rig.mic.overflows}")
+    result["summary"] = summary
+    return result
+
+
+async def auto_trials(rig: Rig, args, rng: random.Random, clips: list, timing: dict, result: dict) -> dict:
+    kinds = [list(POINTS)[i % len(POINTS)] for i in range(args.auto_trials)]
+    rng.shuffle(kinds)
+    rows = result.setdefault("trials", [])
+    t_end = time.perf_counter() + AUTO_DEADLINE_S
+    await feed(rig, [QUIET] * PREROLL)
+    for i, kind in enumerate(kinds):
+        if time.perf_counter() > t_end:
+            raise TimeoutError
+        rig.gate.set()
+        name, frames = clips[i % len(clips)]
+        failed = {"kind": kind, "clip": name, "late": False, "slow": False, "relisten": None, "relisten_reasons": [], "clean": False}
+        if not await rig.workers_idle(WORKERS_IDLE_TIMEOUT_S):
+            row = {**failed, "reasons": [f"previous reply still running after {WORKERS_IDLE_TIMEOUT_S} s"]}
+        else:
+            calls0 = len(rig.calls)
+            try:
+                row = await asyncio.wait_for(run_trial(rig, kind, lambda r, k: auto_cue(r, k, rng, name, frames, timing, calls0), judge_auto), TRIAL_TIMEOUT_S)
+            except TimeoutError:
+                row = {**failed, "reasons": [f"trial exceeded {TRIAL_TIMEOUT_S} s"]}
+            except Exception as e:
+                if rig.task.done():
+                    raise
+                row = {**failed, "reasons": [f"unexpected error: {type(e).__name__}"]}
+        rows.append(row)
+        status = "LATE" if row["late"] else "clean" if row["clean"] else f"FAIL {row['reasons']}"
+        relisten = "" if row["relisten"] is None else " relisten ok" if row["relisten"] else f" relisten FAIL {row['relisten_reasons']}"
+        print(f"trial {i:02d} {kind:<8} heard {row.get('heard')} stop {fmt(row.get('stop_ms'))} detect {fmt(row.get('detect_ms'))} "
+              f"out {fmt(row.get('out_ms'))} {status}{relisten} clip {name}", flush=True)
+        if not await rig.reset():
+            result["unsettled"] = True
+            print(f"stopped early: chain did not settle after {RESET_TRIES} resets, {len(rows)}/{args.auto_trials} trials run")
+            break
+        rig.gate.set()
+    return result
+
+
+async def auto_run(rig: Rig, args, rng: random.Random, clips: list, timing: dict, result: dict) -> dict:
+    try:
+        await asyncio.wait_for(auto_trials(rig, args, rng, clips, timing, result), AUTO_DEADLINE_S)
+    except TimeoutError:
+        result["deadline"] = True
+        print(f"stopped: deadline of {AUTO_DEADLINE_S} s reached, {len(result.get('trials', []))}/{args.auto_trials} trials run")
+    rows = result.setdefault("trials", [])
+    summary = summarize(rows, rig.fake, auto=True)
+    stops = [r["stop_ms"] for r in rows if not r["late"] and r.get("stop_ms") is not None]
+    med, p95 = pct(stops, (50, 95))
+    extra = FRAME_MS + INPUT_LATENCY_MS
+    live_pass = bool(stops) and med + extra <= STOP_MEDIAN_MS and p95 + extra <= SLOW_MS
+    summary["live_mic_estimate"] = {"frame_ms": FRAME_MS, "input_latency_ms": INPUT_LATENCY_MS, "stop_median": med + extra,
+                                    "stop_p95": p95 + extra, "stop_pass": live_pass}
+    unsettled, deadline = result.get("unsettled", False), result.get("deadline", False)
+    late_frac = summary["late"] / max(len(rows), 1)
+    problems = [p for ok, p in ((not deadline, "deadline hit, run incomplete"), (not unsettled, "chain unsettled, run incomplete"),
+                                (len(rows) == args.auto_trials, "fewer trials than requested"),
+                                (summary["n"] > 0 and summary["clean"] == summary["n"], "yield failures"),
+                                (summary["stop_pass"], f"measured stop time over target (median {med:.0f}, p95 {p95:.0f})"),
+                                (live_pass, f"live-mic lower-bound estimate over target (median {med + extra:.0f}, p95 {p95 + extra:.0f})"),
+                                (late_frac <= LATE_MAX, f"late {late_frac:.0%} of trials exceeds {LATE_MAX:.0%}")) if not ok]
+    summary.update({"unsettled": unsettled, "deadline": deadline, "late_fraction": late_frac, "pass": not problems, "problems": problems})
+    if late_frac > LATE_MAX:
+        print(f"WARNING: {summary['late']}/{len(rows)} trials were late (> {LATE_MAX:.0%}): the drain/last cut paths were barely exercised, "
+              "this run does not establish yield at the end of a reply")
+    print(f"stop_ms is measured from feed time of the first speech frame: it EXCLUDES mic ADC latency. LOWER-BOUND estimate for a live mic "
+          f"(+{FRAME_MS} ms block delivery +{INPUT_LATENCY_MS} ms input latency, measured earlier, not re-measured): median {med + extra:.0f} "
+          f"p95 {p95 + extra:.0f} -> {'PASS' if live_pass else 'FAIL'}")
+    print(f"plan target: stop median <= {STOP_MEDIAN_MS} ms, p95 <= {SLOW_MS} ms; fade tail failures {summary['fade_fail']}")
+    print("NOT covered: the live mic ADC path, speaker-to-mic echo/leakage, human speech variability (one speaker, a few recorded clips), "
+          "event-loop stalls (onset is the actual feed time, so a stalled feed is partly hidden)")
+    print(f"auto verdict: {'PASS' if not problems else 'FAIL: ' + '; '.join(problems)}")
     result["summary"] = summary
     return result
 
@@ -553,7 +828,7 @@ async def drive(rig: Rig, body):
     rig.task = asyncio.create_task(rig.pipe.run())
     try:
         if not rig.fake:
-            await rig.until(lambda: rig.spk.stream is not None and rig.mic.latency > 0, 10)
+            await rig.until(lambda: rig.spk.stream is not None and (rig.auto or rig.mic.latency > 0), 10)
             print(rig.startup_line(), flush=True)
         return await body
     finally:
@@ -565,23 +840,33 @@ async def run_fake(args, rng: random.Random, result: dict, cue=None) -> dict:
     rig = Rig(fake_fns(knobs), None, True, knobs=knobs)
 
     async def body():
-        await feed(rig, [QUIET] * PREROLL)
+        if args.auto_trials is None:
+            await feed(rig, [QUIET] * PREROLL)
         if args.false_trigger:
             return await false_trigger(rig, args, result, cue or fake_burst)
+        if args.auto_trials is not None:
+            knobs["piece"] = FAKE_AUTO_TIMING["piece"]
+            rig.turn.fn = lambda audio, sr: not audio[-4 * FRAME :].any()
+            clips = usable_clips(["fake_0", "fake_1"], fake_clips(), FAKE_AUTO_TIMING)
+            return await auto_run(rig, args, rng, clips, FAKE_AUTO_TIMING, result)
         return await trials(rig, args, rng, fake_cue, result)
 
     return await drive(rig, body())
 
 
-async def run_device(args, rng: random.Random, fns: dict, profile, device, result: dict) -> dict:
+async def run_device(args, rng: random.Random, fns: dict, profile, device, result: dict, clips=None) -> dict:
+    if args.auto_trials is not None:
+        rig = Rig(fns, profile, False, device=device, auto=True)
+        return await drive(rig, auto_run(rig, args, rng, clips, AUTO_TIMING, result))
     rig = Rig(fns, profile, False, device=device)
     return await drive(rig, false_trigger(rig, args, result) if args.false_trigger else trials(rig, args, rng, device_cue, result))
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="L2 barge-in: fake chain, device calibration, false-trigger check, interruption trials")
-    parser.add_argument("--fake", action="store_true", help="sim speaker and stand-in models, mic driven by fed frames (needs --trials or --false-trigger)")
+    parser.add_argument("--fake", action="store_true", help="sim speaker and stand-in models, mic driven by fed frames (needs --trials, --auto-trials or --false-trigger)")
     parser.add_argument("--trials", type=int)
+    parser.add_argument("--auto-trials", type=int, nargs="?", const=30, help="unattended: recorded clips injected as mic frames, real models and speaker (default 30)")
     parser.add_argument("--calibrate", action="store_true")
     parser.add_argument("--false-trigger", action="store_true")
     parser.add_argument("--replies", type=int, default=30)
@@ -589,10 +874,10 @@ def main() -> None:
     parser.add_argument("--voice", default="pritam", help="profile name under resona_base/profiles/")
     parser.add_argument("--out", type=Path, help="json path; relative paths are under eval/results/")
     args = parser.parse_args()
-    if sum([args.calibrate, args.false_trigger, args.trials is not None]) != 1:
-        parser.error("choose exactly one of --calibrate, --false-trigger, --trials N")
+    if sum([args.calibrate, args.false_trigger, args.trials is not None, args.auto_trials is not None]) != 1:
+        parser.error("choose exactly one of --calibrate, --false-trigger, --trials N, --auto-trials N")
     if args.fake and args.calibrate:
-        parser.error("--fake works with --trials or --false-trigger only")
+        parser.error("--fake works with --trials, --auto-trials or --false-trigger only")
 
     rng = random.Random(args.seed)
     result: dict = {}
@@ -604,11 +889,14 @@ def main() -> None:
         else:
             refuse_if_busy()
             device = select_audio_device()
+            clips = None
+            if args.auto_trials is not None:
+                clips = usable_clips(DEFAULT_CLIPS, load_clips(DEFAULT_CLIPS), AUTO_TIMING)
             from resona_base import VoiceProfile
 
             fns, profile = real_fns(), VoiceProfile.load(PROFILES_DIR / f"{args.voice}.pt")
             warmup(fns, profile)
-            asyncio.run(run_device(args, rng, fns, profile, device, result))
+            asyncio.run(run_device(args, rng, fns, profile, device, result, clips))
     finally:
         if args.out and result:
             out = RESULTS_DIR / args.out

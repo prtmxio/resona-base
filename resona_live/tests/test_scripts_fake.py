@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 
@@ -225,7 +226,7 @@ def load_l2(monkeypatch):
 
 
 def run_false_trigger_inproc(m, replies, cue):
-    args = argparse.Namespace(fake=True, false_trigger=True, trials=None, replies=replies)
+    args = argparse.Namespace(fake=True, false_trigger=True, trials=None, auto_trials=None, replies=replies)
     result, start = {}, time.perf_counter()
     asyncio.run(m.run_fake(args, random.Random(0), result, cue))
     return result, time.perf_counter() - start
@@ -283,3 +284,234 @@ def test_longest_run_rule(monkeypatch):
     assert run_l2.longest_run(levels((1, 5), (0, 3), (1, 5))) < run_l2.MIN_FRAMES
     assert run_l2.longest_run(levels((1, 12)), 0.04) >= run_l2.MIN_FRAMES
     assert run_l2.longest_run(levels((1, 12)), 0.06) == 0
+
+
+def test_run_l2_fake_auto_trials(tmp_path):
+    data, out = run_fake("run_l2.py", tmp_path, "--auto-trials", "6", stdout=True)
+    summary, rows = data["summary"], data["trials"]
+    assert summary["clean"] == summary["n"] == 6 - summary["late"] and not summary["failures"] and not summary["unsettled"]
+    assert "late" in summary and set(summary["by_kind"]) == {"think", "early", "mid", "boundary", "last", "drain"}
+    assert all(v["n"] + v["late"] == 1 for v in summary["by_kind"].values())
+    assert all(r["clip"].startswith("fake_") and "late" in r for r in rows)
+    assert summary["live_mic_estimate"]["input_latency_ms"] == 25 and summary["live_mic_estimate"]["frame_ms"] == 25
+    assert "EXCLUDES mic ADC" in out and "LOWER-BOUND" in out
+    assert summary["relisten"]["ok"] == summary["relisten"]["n"] and summary["pass"] and not summary["deadline"]
+    assert "transcript" not in json.dumps(data) and "wait a second" not in json.dumps(data)
+
+
+def test_run_l2_auto_trials_flags(tmp_path):
+    proc = subprocess.run([sys.executable, str(SCRIPTS / "run_l2.py"), "--fake", "--auto-trials", "2", "--trials", "2"],
+                          capture_output=True, text=True)
+    assert proc.returncode != 0 and "choose exactly one" in proc.stderr
+
+
+def test_speech_frames_starts_at_speech(monkeypatch):
+    m = load_l2(monkeypatch)
+    hop = m.FRAME
+    clip = np.concatenate([np.zeros(5 * hop), 0.3 * np.ones(30 * hop), np.zeros(10 * hop)]).astype(np.float32)
+    frames = m.speech_frames(clip, 0.5, 0.25)
+    assert len(frames) == 20 + 10 and all(f.shape == (hop,) for f in frames)
+    assert all(m.rms(f) >= m.SPEECH_RMS for f in frames[:20]) and not any(f.any() for f in frames[20:])
+    blip = np.concatenate([np.zeros(3 * hop), 0.3 * np.ones(2 * hop), np.zeros(30 * hop)]).astype(np.float32)
+    with pytest.raises(ValueError):
+        m.speech_frames(blip, 0.5, 0.25)
+
+
+def test_speech_frames_real_clips(monkeypatch):
+    m = load_l2(monkeypatch)
+    run_l1 = load_script("run_l1")
+    names = [n for n in run_l1.DEFAULT_CLIPS if (run_l1.REFS_DIR / f"{n}.wav").exists()]
+    if not names:
+        pytest.skip("local reference clips missing")
+    usable = m.usable_clips(names, run_l1.load_clips(names), m.AUTO_TIMING)
+    assert usable
+    for name, frames in usable:
+        assert m.longest_run([m.rms(f) for f in frames]) >= m.MIN_FRAMES and len(frames) <= 120 + 80
+
+
+def test_remaining_audio_and_injection_timing(monkeypatch):
+    m = load_l2(monkeypatch)
+    gate = asyncio.Event()
+    spk = m.Speaker(gate)
+    assert m.remaining_s(spk) == 0
+    spk.queue.extend([[np.zeros(24000, np.float32), 6000], [None, (1, 1)], [np.zeros(12000, np.float32), 0]])
+    assert m.remaining_s(spk) == (18000 + 12000) / m.TTS_SR
+    sim = m.SimSpeaker(gate, clock=lambda: 10.0)
+    assert m.remaining_s(sim) == 0
+    sim._play_end = 10.7
+    assert abs(m.remaining_s(sim) - 0.7) < 1e-9
+    sim._play_end = 9.0
+    assert m.remaining_s(sim) == 0
+    sim._markers = [(9.0, (1, 1)), (10.5, (1, 2))]
+    assert m.heard_now(sim) == 1
+    spk._heard = 2
+    assert m.heard_now(spk) == 2
+    assert not m.injection_ready("drain", False, 0.3, 0.45) and not m.injection_ready("last", False, 5.0, 0.45)
+    assert m.injection_ready("last", True, 5.0, 0.45)
+    assert not m.injection_ready("drain", True, 0.6, 0.45) and m.injection_ready("drain", True, 0.45, 0.45)
+
+
+def run_auto_inproc(m, n, seed=7):
+    args = argparse.Namespace(fake=True, false_trigger=False, trials=None, auto_trials=n)
+    result = {}
+    asyncio.run(m.run_fake(args, random.Random(seed), result))
+    return result
+
+
+def test_is_late_needs_evidence_for_any_kind(monkeypatch):
+    m = load_l2(monkeypatch)
+    assert m.is_late(True, None, True) and m.is_late(False, None, True) and m.is_late(False, 1.0, True)
+    assert not m.is_late(True, None, False) and not m.is_late(False, None, False) and not m.is_late(True, 1.0, True)
+
+
+def test_speech_frames_ends_at_natural_pause(monkeypatch):
+    m = load_l2(monkeypatch)
+    hop = m.FRAME
+    clip = np.concatenate([np.zeros(3 * hop), 0.3 * np.ones(30 * hop), np.zeros(15 * hop), 0.3 * np.ones(20 * hop)]).astype(np.float32)
+    frames = m.speech_frames(clip, 0.5, 0.25, 2.0)
+    assert len(frames) == 30 + 10 and all(m.rms(f) >= m.SPEECH_RMS for f in frames[:30])
+    assert len(m.speech_frames(clip, 0.5, 0.25)) == 20 + 10
+
+
+def test_run_l2_auto_never_cut_is_fail_not_late(monkeypatch):
+    m = load_l2(monkeypatch)
+    monkeypatch.setattr(m.SimSpeaker, "cut_dac", property(lambda self: None, lambda self, v: None), raising=False)
+    summary = run_auto_inproc(m, 6)["summary"]
+    assert summary["late"] == 0 and not summary["pass"] and "yield failures" in summary["problems"]
+    assert summary["clean"] == 1 and summary["n"] == 6
+    assert [k for _, k, reasons in summary["failures"] if reasons != ["no cut recorded"]] == []
+
+
+def test_run_l2_auto_drain_with_evidence_is_late(monkeypatch):
+    m = load_l2(monkeypatch)
+    monkeypatch.setitem(m.FAKE_AUTO_TIMING, "drain", 0.0)
+    result = run_auto_inproc(m, 6)
+    rows, summary = result["trials"], result["summary"]
+    late = [r["kind"] for r in rows if r["late"]]
+    assert late == ["drain"] and summary["late"] == 1 and summary["by_kind"]["drain"]["late"] == 1
+    assert summary["clean"] == summary["n"] == 5 and summary["pass"]
+
+
+def test_run_l2_auto_relisten_failure_keeps_yield_clean(monkeypatch):
+    m = load_l2(monkeypatch)
+    orig = m.fake_fns
+    monkeypatch.setattr(m, "fake_fns", lambda knobs: {**orig(knobs), "asr": lambda audio, sr, lang: ""})
+    monkeypatch.setattr(m, "NEW_CALL_TIMEOUT_S", 1.0)
+    summary = run_auto_inproc(m, 3)["summary"]
+    assert summary["clean"] == summary["n"] == 3 and summary["pass"]
+    assert summary["relisten"]["ok"] == 0 and summary["relisten"]["n"] == 3
+    assert all("no new generate call" in r[2][0] for r in summary["relisten"]["failures"])
+
+
+def test_run_l2_auto_deadline_stops_with_partial_results(monkeypatch):
+    m = load_l2(monkeypatch)
+    monkeypatch.setattr(m, "AUTO_DEADLINE_S", 3)
+    start = time.perf_counter()
+    result = run_auto_inproc(m, 12)
+    summary = result["summary"]
+    assert time.perf_counter() - start < 15 and 0 < len(result["trials"]) < 12
+    assert summary["deadline"] and not summary["pass"] and "deadline hit, run incomplete" in summary["problems"]
+
+
+def test_run_l2_auto_trial_timeout_is_a_failure(monkeypatch):
+    m = load_l2(monkeypatch)
+    monkeypatch.setattr(m, "TRIAL_TIMEOUT_S", 0.5)
+    result = run_auto_inproc(m, 2)
+    assert len(result["trials"]) == 2 and not result["summary"]["unsettled"]
+    assert all(r["reasons"] == ["trial exceeded 0.5 s"] and not r["clean"] for r in result["trials"])
+
+
+def test_run_l2_auto_no_first_audio_is_a_failure(monkeypatch):
+    m = load_l2(monkeypatch)
+    orig = m.fake_fns
+
+    def silent(knobs):
+        def synth(text, profile, language="en-us"):
+            return iter(())
+
+        return {**orig(knobs), "tts": synth}
+
+    monkeypatch.setattr(m, "fake_fns", silent)
+    monkeypatch.setattr(m, "FIRST_AUDIO_TIMEOUT_S", 0.3)
+    result = run_auto_inproc(m, 3)
+    rows = [r for r in result["trials"] if r["kind"] != "think"]
+    assert rows and all(r["reasons"] == ["no first audio within 0.3 s"] and not r["clean"] for r in rows)
+
+
+def slow_stale_llm(monkeypatch, m, close_s):
+    orig = m.fake_fns
+
+    def patched(knobs):
+        base = orig(knobs)
+        gen_fn = base["llm"]
+
+        def llm(messages):
+            try:
+                yield from gen_fn(messages)
+            except GeneratorExit:
+                time.sleep(close_s)
+                raise
+
+        return {**base, "llm": llm}
+
+    monkeypatch.setattr(m, "fake_fns", patched)
+
+
+def test_run_l2_auto_waits_for_slow_stale_generate(monkeypatch):
+    m = load_l2(monkeypatch)
+    slow_stale_llm(monkeypatch, m, 1.5)
+    result = run_auto_inproc(m, 6)
+    summary = result["summary"]
+    assert summary["clean"] == summary["n"] == 6 - summary["late"] and summary["pass"] and not summary["failures"]
+
+
+def test_run_l2_auto_stuck_generate_fails_trial_with_reason(monkeypatch):
+    m = load_l2(monkeypatch)
+    slow_stale_llm(monkeypatch, m, 3.0)
+    monkeypatch.setattr(m, "WORKERS_IDLE_TIMEOUT_S", 0.5)
+    result = run_auto_inproc(m, 3)
+    reasons = [r["reasons"] for r in result["trials"] if not r["clean"]]
+    assert ["previous reply still running after 0.5 s"] in reasons and not result["summary"]["pass"]
+
+
+def test_run_l2_auto_live_estimate_must_also_pass(monkeypatch):
+    m = load_l2(monkeypatch)
+    monkeypatch.setattr(m, "INPUT_LATENCY_MS", 400)
+    summary = run_auto_inproc(m, 2)["summary"]
+    assert summary["stop_pass"] and not summary["live_mic_estimate"]["stop_pass"] and not summary["pass"]
+    assert any("live-mic lower-bound" in p for p in summary["problems"])
+
+
+def test_workers_idle_waits_for_llm_and_tts(monkeypatch):
+    m = load_l2(monkeypatch)
+
+    async def go():
+        knobs = {"think": 0.0}
+        rig = m.Rig(m.fake_fns(knobs), None, True, knobs=knobs)
+        rig.llm_inflight = 1
+        asyncio.get_running_loop().call_later(0.3, lambda: setattr(rig, "llm_inflight", 0))
+        assert not await rig.workers_idle(0.1)
+        assert await rig.workers_idle(1.0)
+        rig.tts.pool.submit(time.sleep, 0.5)
+        assert not await rig.workers_idle(0.1)
+        assert await rig.workers_idle(2.0)
+
+    asyncio.run(go())
+
+
+def test_run_l2_auto_judge_error_fails_one_trial_and_continues(monkeypatch):
+    m = load_l2(monkeypatch)
+    orig, calls = m.judge_auto, []
+
+    async def flaky(*a, **kw):
+        calls.append(1)
+        if len(calls) == 1:
+            raise ValueError("secret story text")
+        return await orig(*a, **kw)
+
+    monkeypatch.setattr(m, "judge_auto", flaky)
+    result = run_auto_inproc(m, 3)
+    rows, summary = result["trials"], result["summary"]
+    assert len(rows) == 3 and rows[0]["reasons"] == ["unexpected error: ValueError"] and not rows[0]["clean"]
+    assert all(r["clean"] or r["late"] for r in rows[1:]) and not summary["pass"]
+    assert "secret" not in json.dumps(result)
