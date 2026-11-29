@@ -1,6 +1,6 @@
 # Resona
 
-This repo holds two parts: `resona_base/` (the speech engine, v1.1, described below) and `resona_live/` (the real-time runtime, in progress).
+This repo holds two parts: `resona_base/` (the speech engine, v1.1, described below) and `resona_live/` (the real-time runtime: L0 to L2 done with open items, L3 next; see below).
 
 ## resona_base
 
@@ -281,3 +281,56 @@ train/             LoRA training, merge and GGUF export (Modal)
 scripts/           runners, corpus pipeline, benchmarks
 models/ profiles/ data/   gitignored: weights, voice profiles, corpus
 ```
+
+---
+
+## resona_live
+
+The real-time runtime. It uses `resona_base` only through its five functions and `VoiceProfile`.
+Each model is one processor with its own single-worker pool, connected by bounded queues of
+frozen frames (`AudioIn`, `TurnEnd`, `Transcript`, `LLMText`, `TTSAudio`, `Interrupt`, `Control`),
+and every frame carries a turn number so stale work is dropped. Status: L0 (runtime core),
+L1 (overlap) and L2 (barge-in) are done, with the open items listed under Barge-in. L3 (switchable companions) is next.
+
+**Latency (L1).** About 3.2 to 4.3 s from the turn-end decision to first audio (medians across
+L1 runs on recorded clips; individual turns range from about 1.6 s to 20 s). Chunked TTS was not
+clearly better than sentence mode (within noise). Starting ASR on a speech pause cut the ASR
+stage by about 0.46 s (paired median), but the net end-to-end change was within noise
+(`resona_live/eval/results/run_l1_*.json`).
+
+### Barge-in (L2)
+`MicSource` watches the live mic in 25 ms frames. Speech (rms of at least 0.01) lasting 250 ms,
+with dips of up to two frames tolerated, fires an `Interrupt`: the turn number is bumped, every
+queue is flushed, the Speaker fades out over 10 ms, and the LLM closes its generator. History
+keeps only the sentences that were fully heard, and the interrupting speech, including a
+500 ms pre-roll, becomes the start of the next turn. The detector is plain loudness, so it
+cannot tell a cough from speech. It is built for headphones, with no echo cancellation.
+
+Measured with `scripts/run_l2.py --auto-trials 30` (real models and Speaker on the 4 GB GPU, a
+recorded clip fed in place of the mic, cuts at think time, early, mid, sentence boundary, last
+sentence and drain; results in `resona_live/eval/results/l2_auto_30.json`):
+
+| measure | result |
+|---|---|
+| clean yields (cut, no stale audio, correct history) | 30 of 30, no "late" trials |
+| fade ends near silence (last 1 ms of the cut block below 0.01; not an audibility test) | 25 of 25 (the 5 think trials had no audio to cut) |
+| stop time, speech start to silence | median 425 ms, p95 448 ms (n=25) |
+| of which detection / output | 256 ms / 169 ms |
+| live-mic estimate (+25 ms block, +25 ms input latency, not measured) | median 475 ms, p95 498 ms |
+
+- With a 250 ms minimum speech the stop time cannot reach 200 to 300 ms. The live-mic estimate
+  misses the 450 ms median target the milestone was planned with by about 25 ms; p95 is within
+  the 600 ms target.
+- **False triggers** (assistant speaking, user silent, wired earphone mic, quiet room): 0 in 10
+  replies (about 540 s of floor time; `l2_false_trigger_10.json`), then 1 in 5 in an earlier run
+  that used a prompt making replies longer than its timeout (`l2_false_trigger_smoke.json`). That
+  fire looked like a short sound, not leakage. This is too small a sample to bound the per-reply
+  rate below about 25%. Single frames reached rms 0.04, about four times the threshold, so only
+  the 250 ms rule keeps the detector quiet.
+- **Re-listen** (a TurnEnd, a transcript and a new LLM call for the interrupting speech) worked
+  in 14 of the 30 trials: all of those using pure-EN_3 and pure-EN_4, none of those using
+  pure-EN_1 and pure-EN_2. The cause is not diagnosed. It may be how those clips were cut, not
+  the pipeline, but that is untested.
+- Not covered: the live mic hardware path (only 2 human-spoken cuts were measured, at 444 and
+  449 ms), echo from speakers, other voices, other rooms. A running TTS draw cannot be stopped,
+  so the next reply can wait for the current draw to finish.
