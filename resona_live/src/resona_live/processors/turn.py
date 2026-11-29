@@ -9,6 +9,7 @@ from resona_live.pipeline import Processor
 MIN_S = 1.0
 MAX_S = 20.0
 PAUSE_S = 0.4
+FALLBACK_S = 2.0
 QUIET_RATIO = 0.1
 SPEECH_EPS = 1e-4
 
@@ -69,7 +70,7 @@ class Turn(Processor):
         if self.pause and not self.paused and self.quiet_n >= PAUSE_S * MIC_SR:
             self.paused = True
             yield SpeechPause(frame.turn, audio)
-        if self.n >= MAX_S * MIC_SR or await asyncio.get_running_loop().run_in_executor(
+        if self.n >= MAX_S * MIC_SR or self.quiet_n >= FALLBACK_S * MIC_SR or await asyncio.get_running_loop().run_in_executor(
             self.pool, self.fn, audio, MIC_SR
         ):
             self.done = frame.turn

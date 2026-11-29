@@ -459,7 +459,7 @@ def test_source_keeps_feeding_until_turn_end_or_cap():
     def after(n):
         return lambda audio, sr: len(audio) >= n
 
-    for fn, want in ((after(10**9), 20 * 16000), (after(48000), 48000)):
+    for fn, want in ((after(10**9), 48000), (after(48000), 48000)):
         gate = asyncio.Event()
         gate.set()
         done.clear()
@@ -792,3 +792,20 @@ def test_empty_asr_reopens_gate_without_llm_call():
 def test_non_empty_turn_still_replies_and_reopens_gate():
     calls, spk = run_turn_through_chain("hello")
     assert calls == [[{"role": "user", "content": "hello"}]] and len(spk.replies) == 1
+
+
+def test_turn_fallback_ends_turn_after_quiet_when_model_says_unfinished():
+    from resona_live.frames import MIC_SR
+    from resona_live.processors.turn import FALLBACK_S, MAX_S
+
+    speech, quiet = np.full(BLOCK, 0.3, np.float32), np.zeros(BLOCK, np.float32)
+    n_quiet = int(FALLBACK_S * MIC_SR / BLOCK) + 1
+    turn = Turn(pool(), lambda a, sr: False)
+    out = feed_turn(turn, [speech] * 6 + [quiet] * (n_quiet + 5))
+    assert [type(f) for f in out] == [TurnEnd]
+    assert len(out[0].samples) <= (6 + n_quiet) * BLOCK < MAX_S * MIC_SR
+
+
+def test_turn_fallback_not_before_quiet_limit():
+    speech, quiet = np.full(BLOCK, 0.3, np.float32), np.zeros(BLOCK, np.float32)
+    assert feed_turn(Turn(pool(), lambda a, sr: False), [speech] * 6 + [quiet] * 8) == []
