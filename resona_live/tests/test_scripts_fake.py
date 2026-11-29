@@ -1,8 +1,12 @@
+import argparse
+import asyncio
 import importlib.util
 import json
 import os
+import random
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -190,6 +194,80 @@ def test_run_l2_fake_all_clean(tmp_path):
     data = run_fake("run_l2.py", tmp_path, "--trials", "6")
     assert data["summary"]["clean"] == data["summary"]["n"] == 6 and not data["summary"]["failures"]
     assert all("transcript" not in t for t in data["trials"])
+
+
+def test_run_l2_fake_false_trigger_quiet(tmp_path):
+    data = run_fake("run_l2.py", tmp_path, "--false-trigger", "--replies", "1")
+    assert data["interrupts"] == 0 and data["pass"] and data["all_replies_ended"] and data["floor_frames"] > 0
+    assert data["floor_trace_max_per_100ms"] and not data["stopped_early"]
+
+
+def test_run_l2_fake_false_trigger_burst_resets_and_stops_early(tmp_path):
+    start = time.perf_counter()
+    data, out = run_fake("run_l2.py", tmp_path, "--false-trigger", "--replies", "8", stdout=True)
+    assert time.perf_counter() - start < 30
+    rows = data["rows"]
+    assert [r["false_trigger"] for r in rows] == [False, True, False, True, False, True]
+    assert data["stopped_early"] and data["replies_run"] == 6 < data["replies"] and "stopped early" in out
+    assert data["interrupts"] == 3 and not data["pass"] and not data["all_replies_ended"]
+    assert all(r["ended"] for r in rows if not r["false_trigger"]) and all(r["history_ok"] for r in rows)
+    for r in rows:
+        assert [bool(r["fires"])] == [r["false_trigger"]]
+        for f in r["fires"]:
+            assert len(f["pre_rms"]) == 40 and f["pre_max"] >= 0.3 and f["playing"] and f["queue_len"] == 1
+            assert f["since_first_audio_s"] > 0 and f["onset_to_fire_ms"] > 0 and f["sentences_generated"] >= 1
+    assert data["floor_trace_max_per_100ms"] and "transcript" not in json.dumps(data) and "wait a second" not in out
+
+
+def load_l2(monkeypatch):
+    monkeypatch.syspath_prepend(str(SCRIPTS))
+    return load_script("run_l2")
+
+
+def run_false_trigger_inproc(m, replies, cue):
+    args = argparse.Namespace(fake=True, false_trigger=True, trials=None, replies=replies)
+    result, start = {}, time.perf_counter()
+    asyncio.run(m.run_fake(args, random.Random(0), result, cue))
+    return result, time.perf_counter() - start
+
+
+def test_run_l2_fake_false_trigger_tail_fire(monkeypatch):
+    m = load_l2(monkeypatch)
+
+    async def tail_burst(rig, i):
+        rig.knobs["piece"] = 0.3
+        if i == 1:
+            turn = rig.mic.turn
+            await rig.until(lambda: turn in rig.reply_ends, 20)
+            await m.feed(rig, [m.LOUD] * 12 + [m.QUIET] * 40)
+
+    result, elapsed = run_false_trigger_inproc(m, 3, tail_burst)
+    rows = result["rows"]
+    assert elapsed < 30 and [r["false_trigger"] for r in rows] == [False, True, False]
+    assert not rows[1]["ended"] and rows[2]["ended"] and all(r["history_ok"] for r in rows)
+    assert len(result["fires"]) == 1 and result["interrupts"] == 1 and not result["pass"]
+    fire = result["fires"][0]
+    assert fire["playing"] and fire["since_first_audio_s"] > 0.3 and 10 <= len(fire["pre_rms"]) <= 40
+
+
+def test_run_l2_fake_false_trigger_settle_fire(monkeypatch):
+    m = load_l2(monkeypatch)
+
+    def burst(n_loud):
+        async def cue(rig, i):
+            if i == 1:
+                await m.feed(rig, [m.LOUD] * n_loud + [m.QUIET] * 40)
+
+        return cue
+
+    result, elapsed = run_false_trigger_inproc(m, 3, burst(24))
+    rows = result["rows"]
+    assert elapsed < 30 and len(result["fires"]) == 2 and not result["unsettled"] and len(rows) == 3
+    assert rows[1]["interrupts"] == 2 and rows[2]["ended"] and all(r["history_ok"] for r in rows)
+
+    result, elapsed = run_false_trigger_inproc(m, 3, burst(80))
+    assert elapsed < 30 and result["unsettled"] and result["stopped_early"] and len(result["rows"]) == 2
+    assert result["rows"][-1]["unsettled"] and len(result["fires"]) >= 4
 
 
 def test_longest_run_rule(monkeypatch):

@@ -15,7 +15,7 @@ import numpy as np
 from run_l1 import PROFILES_DIR, REPLY_TIMEOUT_S, make_pools, pct, real_fns, tap, warmup
 
 from resona_live.audio import select_audio_device
-from resona_live.frames import MIC_SR, TTS_SR, Control, Transcript, TTSAudio, TurnEnd
+from resona_live.frames import MIC_SR, TTS_SR, Control, Interrupt, Transcript, TTSAudio, TurnEnd
 from resona_live.pipeline import Pipeline
 from resona_live.processors.asr import ASR
 from resona_live.processors.llm import LLM
@@ -33,6 +33,12 @@ TONE_AMP = 0.07
 FIRE_TIMEOUT_S = 10
 MARGIN_DB = 10
 WINDOW_S = 10
+SETTLE_S = 3
+SETTLE_QUIET_S = 0.3
+RESET_TRIES = 3
+CTX_FRAMES = 40
+TRACE_FRAMES = round(0.1 * MIC_SR / FRAME)
+MAX_FALSE_REPLIES = 3
 PROMPT = "Tell me a long story about a lighthouse keeper, at least ten sentences."
 
 REPLY = [f"Sentence {i} here, then {i} more, and {i} end." for i in range(1, 5)]
@@ -49,13 +55,13 @@ POINTS = {"think": None, "early": (0.01, 0.05), "mid": (0.15, 0.21), "boundary":
 
 def fake_fns(knobs: dict) -> dict:
     def synth(text, profile, language="en-us"):
-        yield np.zeros(int(TTS_SR * PIECE_S), dtype=np.float32)
+        yield np.zeros(int(TTS_SR * knobs.get("piece", PIECE_S)), dtype=np.float32)
 
     def generate(messages):
         time.sleep(knobs["think"])
         for s in REPLY[:1] if "wait" in messages[-1]["content"] else REPLY:
             yield s
-            time.sleep(GAP_S)
+            time.sleep(knobs.get("gap", GAP_S))
 
     return {"turn": lambda audio, sr: True, "asr": lambda audio, sr, lang: "wait a second please",
             "llm": generate, "tts": synth}
@@ -100,6 +106,7 @@ class Rig:
         self.events, self.audio_in, self.reply_ends = [], [], []
         self.turn_ends, self.transcripts, self.calls, self.replies = [], [], [], []
         self.levels: list[tuple[bool, float]] = []
+        self.fire_ctx: list[dict] = []
         self.cut_block = None
         self.task = None
         self.mic.broadcast = self.spk.report = self.broadcast
@@ -114,7 +121,7 @@ class Rig:
     def _tap(self) -> None:
         tap(self.turn, lambda f: self.turn_ends.append(f.turn) if isinstance(f, TurnEnd) else None)
         tap(self.asr, lambda f: self.transcripts.append((f.turn, f.text)) if isinstance(f, Transcript) else None)
-        process, voiced, fn = self.spk.process, self.mic._voiced, self.llm.fn
+        process, voiced, start, fn = self.spk.process, self.mic._voiced, self.mic._start, self.llm.fn
 
         async def counted(frame):
             if isinstance(frame, TTSAudio):
@@ -128,6 +135,13 @@ class Rig:
             self.levels.append((not self.gate.is_set(), rms(block)))
             return voiced(block, adc)
 
+        async def traced_start(interrupt):
+            try:
+                self.fire_ctx.append(self.fire_context())
+            except Exception:
+                self.fire_ctx.append({"error": "context capture failed"})
+            await start(interrupt)
+
         def traced_generate(messages):
             sentences = []
             self.calls.append(list(messages))
@@ -140,7 +154,7 @@ class Rig:
 
             return gen()
 
-        self.spk.process, self.mic._voiced, self.llm.fn = counted, traced_voiced, traced_generate
+        self.spk.process, self.mic._voiced, self.mic._start, self.llm.fn = counted, traced_voiced, traced_start, traced_generate
         if not self.fake:
             callback = self.spk._callback
 
@@ -164,6 +178,40 @@ class Rig:
         self.gate.clear()
         await self.llm.inbox.put(Transcript(self.mic.turn, prompt))
 
+    def speaker_idle(self) -> bool:
+        return self.spk._play_end is None if self.fake else not (self.spk._started or self.spk.queue)
+
+    def fire_context(self) -> dict:
+        spk, now = self.spk, time.perf_counter()
+        if self.fake:
+            playing = spk._play_end is not None and now < spk._play_end
+            queue_len, heard = int(playing), max((v[1] for t, v in spk._markers if t <= now), default=0)
+        else:
+            playing, queue_len, heard = spk._started and bool(spk.queue), len(spk.queue), spk._heard
+        pre = [round(r, 4) for _, r in self.levels[-CTX_FRAMES:]]
+        first = spk.first_audio
+        return {"pre_rms": pre, "pre_max": max(pre, default=0.0), "pre_mean": round(sum(pre) / max(len(pre), 1), 4),
+                "since_first_audio_s": None if first is None else now - first,
+                "onset_after_first_audio_s": None if first is None else self.mic.onset - first,
+                "onset_to_fire_ms": (now - self.mic.onset) * 1000, "playing": playing, "queue_len": queue_len,
+                "sentences_heard": heard, "sentences_generated": len(self.replies[-1]) if self.replies else 0}
+
+    async def reset(self) -> bool:
+        mic = self.mic
+        for _ in range(RESET_TRIES):
+            fires = len(mic.fires)
+            mic.turn += 1
+            mic.listening, mic.acc, mic.voiced, mic.gap = False, [], 0, 0
+            self.broadcast(Interrupt(mic.turn))
+            self.gate.set()
+            await self.until(self.speaker_idle, SETTLE_S)
+            await asyncio.sleep(SETTLE_QUIET_S)
+            self.gate.set()
+            self.llm.messages = []
+            if len(mic.fires) == fires and self.speaker_idle():
+                return True
+        return False
+
     def startup_line(self) -> str:
         return (f"mic stream latency {self.mic.latency * 1000:.0f} ms, output stream latency "
                 f"{self.spk.stream.latency * 1000:.0f} ms")
@@ -182,6 +230,10 @@ async def fake_cue(rig: Rig, kind: str, rng: random.Random) -> None:
         start = rig.spk.first_audio + rng.uniform(lo, hi) - (MIN_FRAMES - 1) * FRAME / MIC_SR
         await rig.until(lambda: rig.spk.clock() >= start, 5)
     await feed(rig, [LOUD] * 34 + [QUIET] * 4)
+
+
+async def fake_burst(rig: Rig, i: int) -> None:
+    await feed(rig, [LOUD] * 12 + [QUIET] * 40 if i % 2 else [QUIET] * 12)
 
 
 async def device_cue(rig: Rig, kind: str, rng: random.Random) -> None:
@@ -333,10 +385,10 @@ def summarize(rows: list[dict], fake: bool) -> dict:
     return out
 
 
-async def trials(rig: Rig, args, rng: random.Random, cue) -> dict:
+async def trials(rig: Rig, args, rng: random.Random, cue, result: dict) -> dict:
     kinds = [list(POINTS)[i % len(POINTS)] for i in range(args.trials)]
     rng.shuffle(kinds)
-    rows = []
+    rows = result.setdefault("trials", [])
     for i, kind in enumerate(kinds):
         await reopen(rig)
         rows.append(await run_trial(rig, kind, lambda r, k: cue(r, k, rng)))
@@ -347,31 +399,77 @@ async def trials(rig: Rig, args, rng: random.Random, cue) -> dict:
     if not args.fake:
         summary["input_overflows"] = rig.mic.overflows
         print(f"input overflows {rig.mic.overflows}")
-    return {"summary": summary, "trials": rows}
+    result["summary"] = summary
+    return result
 
 
-async def false_trigger(rig: Rig, args) -> dict:
+def alternates(msgs: list[dict]) -> bool:
+    return all(a["role"] != b["role"] for a, b in zip(msgs, msgs[1:]))
+
+
+async def false_trigger(rig: Rig, args, result: dict, cue=None) -> dict:
     mic = rig.mic
-    ended_all = True
-    for i in range(args.replies):
-        await reopen(rig)
-        m, f0 = rig.mark(), len(mic.fires)
-        await rig.start_reply(PROMPT)
-        turn = mic.turn
-        ended = await rig.until(lambda: turn in rig.reply_ends[m["reply_ends"]:], REPLY_TIMEOUT_S)
-        ended_all &= ended
-        print(f"reply {i + 1}/{args.replies}: interrupts {len(mic.fires) - f0}" + ("" if ended else " (no reply_end)"), flush=True)
-    floor = [r for is_floor, r in rig.levels if is_floor]
+    rows = result.setdefault("rows", [])
+    ended_all, false_replies, unsettled, was_reset = True, 0, False, False
+    try:
+        for i in range(args.replies):
+            m, f0 = rig.mark(), len(mic.fires)
+            if was_reset:
+                rig.gate.set()
+            await reopen(rig)
+            await rig.start_reply(PROMPT)
+            turn = mic.turn
+            cue_task = asyncio.create_task(cue(rig, i)) if cue else None
+            try:
+                done = await rig.until(lambda: len(mic.fires) > f0
+                                       or (turn in rig.reply_ends[m["reply_ends"]:] and rig.gate.is_set()), REPLY_TIMEOUT_S)
+                fired = len(mic.fires) > f0
+                settled = await rig.reset() if fired else True
+            finally:
+                if cue_task:
+                    cue_task.cancel()
+            ended = done and not fired
+            ended_all &= ended
+            calls = rig.calls[m["calls"]:]
+            history_ok = not calls or (calls[0] == [{"role": "user", "content": PROMPT}]
+                                       and all(alternates(c) for c in [*calls, rig.llm.messages]))
+            rows.append({"reply": i + 1, "false_trigger": fired, "ended": ended, "interrupts": len(mic.fires) - f0,
+                         "unsettled": not settled, "history_ok": history_ok, "fires": rig.fire_ctx[f0:]})
+            print(f"reply {i + 1}/{args.replies}: interrupts {len(mic.fires) - f0}"
+                  + (" (false trigger, chain reset)" if fired else "" if ended else " (no reply_end)"), flush=True)
+            for c in rows[-1]["fires"]:
+                since = c["since_first_audio_s"]
+                print(f"  fire: mic rms before fire max {c['pre_max']:.4f} mean {c['pre_mean']:.4f}, "
+                      f"{'-' if since is None else f'{since:.2f}'} s after first audio, playing {c['playing']} "
+                      f"queue {c['queue_len']}, sentences heard {c['sentences_heard']}/{c['sentences_generated']}, "
+                      f"onset to fire {c['onset_to_fire_ms']:.0f} ms", flush=True)
+            false_replies += fired
+            was_reset = fired
+            if not settled:
+                unsettled = True
+                print(f"stopped early: chain still noisy after {RESET_TRIES} resets, not starting the next reply, "
+                      f"{len(rows)}/{args.replies} replies run")
+                break
+            if false_replies >= MAX_FALSE_REPLIES:
+                print(f"stopped early after {false_replies} false-trigger replies, {len(rows)}/{args.replies} replies run")
+                break
+    finally:
+        result["fires"] = rig.fire_ctx
+        floor = [r for is_floor, r in rig.levels if is_floor]
+        # bins are TRACE_FRAMES consecutive floor frames; the gaps between replies are skipped, so not wall-clock 100 ms
+        result["floor_trace_max_per_100ms"] = [round(max(floor[j:j + TRACE_FRAMES]), 4) for j in range(0, len(floor), TRACE_FRAMES)]
     peak = max(floor, default=0.0)
     margin = 20 * math.log10(SPEECH_RMS / peak) if peak else float("inf")
     interrupts = len(mic.fires)
     ok = interrupts == 0 and len(floor) > 0 and ended_all
-    print(f"\nfalse triggers {interrupts}/{args.replies} replies; loudest mic rms during FLOOR {peak:.5f}, "
+    print(f"\nfalse triggers {interrupts} in {len(rows)}/{args.replies} replies; loudest mic rms during FLOOR {peak:.5f}, "
           f"margin vs SPEECH_RMS {margin:.1f} dB (info only); input overflows {mic.overflows}; "
           f"{len(floor)} FLOOR frames recorded, all replies reached reply_end: {ended_all}")
     print("PASS" if ok else "FAIL")
-    return {"interrupts": interrupts, "replies": args.replies, "floor_frames": len(floor), "all_replies_ended": ended_all, "floor_peak_rms": peak, "margin_db": margin,
-            "input_overflows": mic.overflows, "pass": ok}
+    result.update({"interrupts": interrupts, "replies": args.replies, "replies_run": len(rows), "false_trigger_replies": false_replies,
+                   "stopped_early": unsettled or false_replies >= MAX_FALSE_REPLIES, "unsettled": unsettled, "floor_frames": len(floor), "all_replies_ended": ended_all,
+                   "floor_peak_rms": peak, "margin_db": margin, "input_overflows": mic.overflows, "pass": ok})
+    return result
 
 
 ALT_THRESHOLDS = (0.015, 0.02, 0.025, 0.03, 0.04)
@@ -462,25 +560,27 @@ async def drive(rig: Rig, body):
         rig.task.cancel()
 
 
-async def run_fake(args, rng: random.Random) -> dict:
-    knobs = {"think": THINK_S}
+async def run_fake(args, rng: random.Random, result: dict, cue=None) -> dict:
+    knobs = {"think": THINK_S, "gap": 0.1 if args.false_trigger else GAP_S}
     rig = Rig(fake_fns(knobs), None, True, knobs=knobs)
 
     async def body():
         await feed(rig, [QUIET] * PREROLL)
-        return await trials(rig, args, rng, fake_cue)
+        if args.false_trigger:
+            return await false_trigger(rig, args, result, cue or fake_burst)
+        return await trials(rig, args, rng, fake_cue, result)
 
     return await drive(rig, body())
 
 
-async def run_device(args, rng: random.Random, fns: dict, profile, device) -> dict:
+async def run_device(args, rng: random.Random, fns: dict, profile, device, result: dict) -> dict:
     rig = Rig(fns, profile, False, device=device)
-    return await drive(rig, false_trigger(rig, args) if args.false_trigger else trials(rig, args, rng, device_cue))
+    return await drive(rig, false_trigger(rig, args, result) if args.false_trigger else trials(rig, args, rng, device_cue, result))
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="L2 barge-in: fake chain, device calibration, false-trigger check, interruption trials")
-    parser.add_argument("--fake", action="store_true", help="sim speaker and stand-in models, mic driven by fed frames (needs --trials)")
+    parser.add_argument("--fake", action="store_true", help="sim speaker and stand-in models, mic driven by fed frames (needs --trials or --false-trigger)")
     parser.add_argument("--trials", type=int)
     parser.add_argument("--calibrate", action="store_true")
     parser.add_argument("--false-trigger", action="store_true")
@@ -491,27 +591,30 @@ def main() -> None:
     args = parser.parse_args()
     if sum([args.calibrate, args.false_trigger, args.trials is not None]) != 1:
         parser.error("choose exactly one of --calibrate, --false-trigger, --trials N")
-    if args.fake and args.trials is None:
-        parser.error("--fake works with --trials only")
+    if args.fake and args.calibrate:
+        parser.error("--fake works with --trials or --false-trigger only")
 
     rng = random.Random(args.seed)
-    if args.calibrate:
-        result = asyncio.run(calibrate())
-    elif args.fake:
-        result = asyncio.run(run_fake(args, rng))
-    else:
-        refuse_if_busy()
-        device = select_audio_device()
-        from resona_base import VoiceProfile
+    result: dict = {}
+    try:
+        if args.calibrate:
+            result.update(asyncio.run(calibrate()))
+        elif args.fake:
+            asyncio.run(run_fake(args, rng, result))
+        else:
+            refuse_if_busy()
+            device = select_audio_device()
+            from resona_base import VoiceProfile
 
-        fns, profile = real_fns(), VoiceProfile.load(PROFILES_DIR / f"{args.voice}.pt")
-        warmup(fns, profile)
-        result = asyncio.run(run_device(args, rng, fns, profile, device))
-    if args.out:
-        out = RESULTS_DIR / args.out
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(json.dumps({"args": {k: str(v) for k, v in vars(args).items()}, **result}, indent=2))
-        print(f"wrote {out}")
+            fns, profile = real_fns(), VoiceProfile.load(PROFILES_DIR / f"{args.voice}.pt")
+            warmup(fns, profile)
+            asyncio.run(run_device(args, rng, fns, profile, device, result))
+    finally:
+        if args.out and result:
+            out = RESULTS_DIR / args.out
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_text(json.dumps({"args": {k: str(v) for k, v in vars(args).items()}, **result}, indent=2))
+            print(f"wrote {out}")
 
 
 if __name__ == "__main__":
