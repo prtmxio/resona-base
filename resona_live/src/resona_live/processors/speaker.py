@@ -1,11 +1,12 @@
 import asyncio
+import contextlib
 import threading
 import time
 from collections import deque
 
 import numpy as np
 
-from resona_live.frames import TTS_SR, Control, TTSAudio
+from resona_live.frames import TTS_SR, Control, Interrupt, TTSAudio
 from resona_live.pipeline import Processor
 
 FADE = 240
@@ -29,6 +30,9 @@ class _SpeakerBase(Processor):
         self.gate = gate
         self.start_delay = start_delay_ms / 1000
         self.replies: list[dict] = []
+        self.report = None  # set to Pipeline.broadcast; heard reports go through loop.call_soon
+        self.cut_dac: float | None = None
+        self._reply_turn: int | None = None
         self._reset_reply()
 
     def _reset_reply(self) -> None:
@@ -41,9 +45,19 @@ class _SpeakerBase(Processor):
         if samples > MIN_GAP:
             self.gaps.append(samples)
 
-    def _finish_reply(self) -> None:
+    def _begin_reply(self, turn: int) -> None:
+        if self._reply_turn is None:
+            self._reply_turn = turn
+            self.cut_dac = None
+
+    def _report_heard(self, interrupt: Interrupt, reply_turn: int, heard: int) -> None:
+        if self.report is not None:
+            asyncio.get_running_loop().call_soon(self.report, Control(interrupt.turn, "heard", (reply_turn, heard)))
+
+    def _finish_reply(self, interrupted: bool = False) -> None:
         self.replies.append(
             {
+                "interrupted": interrupted,
                 "gaps_ms": [g * 1000 / TTS_SR for g in self.gaps],
                 "n_gaps": len(self.gaps),
                 "underflows": self.underflows,
@@ -66,6 +80,19 @@ class Speaker(_SpeakerBase):
         self._ready_at = 0.0
         self._gap_run = 0
         self._pending_end = False
+        self._cut = False
+        self._heard = 0
+
+    def on_system(self, frame) -> None:
+        super().on_system(frame)
+        if isinstance(frame, Interrupt):
+            with self.lock:
+                reply_turn, self._reply_turn = self._reply_turn, None
+                if reply_turn is None:
+                    return
+                self._cut = True
+                heard = self._heard
+            self._report_heard(frame, reply_turn, heard)
 
     async def run(self) -> None:
         import sounddevice as sd
@@ -82,15 +109,40 @@ class Speaker(_SpeakerBase):
         if isinstance(frame, TTSAudio):
             data = fade(frame.samples)
             with self.lock:
+                self._begin_reply(frame.turn)
                 self.queue.append([data, 0])
                 if not self._started:
                     self._started = True
                     self._ready_at = time.perf_counter() + self.start_delay
+        elif isinstance(frame, Control) and frame.name == "sentence_end":
+            with self.lock:
+                self._begin_reply(frame.turn)
+                # value is (turn, n) with n the cumulative count of sentences ended so far
+                if self.queue:
+                    self.queue.append([None, frame.value])
+                else:
+                    self._heard = frame.value[1]
         elif isinstance(frame, Control) and frame.name == "reply_end":
             with self.lock:
                 self._pending_end = True
         return
         yield
+
+    def _apply_cut(self, out: np.ndarray, frames: int, now: float, time_info) -> None:
+        self._cut = False
+        n = 0
+        head = next((i for i in self.queue if i[0] is not None), None)
+        if head is not None and self._started and now >= self._ready_at:
+            n = min(FADE, frames, len(head[0]) - head[1])
+            ramp = (0.5 * (1 + np.cos(np.pi * np.arange(n) / n))).astype(np.float32)  # (n,) float64 -> (n,) float32, 1 -> 0
+            out[:n] = head[0][head[1] : head[1] + n] * ramp  # (n,) * (n,) -> (n,) into out[:n]
+        self.cut_dac = now + (time_info.outputBufferDacTime - time_info.currentTime) + n / TTS_SR
+        self.queue.clear()
+        self._started = False
+        self._pending_end = False
+        self._gap_run = 0
+        self._heard = 0
+        self._finish_reply(interrupted=True)
 
     def _callback(self, outdata, frames, time_info, status) -> None:
         now = time.perf_counter()
@@ -100,16 +152,25 @@ class Speaker(_SpeakerBase):
             if status.output_underflow:
                 self.underflows += 1
             filled = 0
-            if self._started and now >= self._ready_at:
-                while filled < frames and self.queue:
-                    item = self.queue[0]
-                    data, pos = item
-                    k = min(frames - filled, len(data) - pos)
-                    out[filled : filled + k] = data[pos : pos + k]
-                    filled += k
-                    item[1] = pos + k
-                    if item[1] >= len(data):
-                        self.queue.popleft()
+            if self._cut:
+                self._apply_cut(out, frames, now, time_info)
+            playing = self._started and now >= self._ready_at
+            while filled < frames and self.queue:
+                item = self.queue[0]
+                data, pos = item
+                if data is None:
+                    self._heard = pos[1]
+                    self.queue.popleft()
+                    continue
+                if not playing:
+                    break
+                k = min(frames - filled, len(data) - pos)
+                out[filled : filled + k] = data[pos : pos + k]
+                filled += k
+                item[1] = pos + k
+                if item[1] >= len(data):
+                    self.queue.popleft()
+            if playing:
                 if filled:
                     if self.first_callback is None:
                         self.first_callback = now
@@ -122,6 +183,8 @@ class Speaker(_SpeakerBase):
                 self._pending_end = False
                 self._started = False
                 self._gap_run = 0
+                self._heard = 0
+                self._reply_turn = None
                 self._finish_reply()
                 drained = True
         outdata[:, 0] = out  # outdata (frames, 1); column 0 is (frames,)
@@ -135,11 +198,29 @@ class SimSpeaker(_SpeakerBase):
         super().__init__(gate, **kw)
         self.clock = clock
         self._play_end: float | None = None
+        self._markers: list[tuple[float, tuple]] = []
+        self._wake = asyncio.Event()
+
+    def on_system(self, frame) -> None:
+        super().on_system(frame)
+        if isinstance(frame, Interrupt):
+            reply_turn, self._reply_turn = self._reply_turn, None
+            if reply_turn is None:
+                return
+            now = self.clock()
+            heard = max((v[1] for t, v in self._markers if t <= now), default=0)
+            self.cut_dac = now
+            self._finish_reply(interrupted=True)
+            self._play_end = None
+            self._markers.clear()
+            self._wake.set()
+            self._report_heard(frame, reply_turn, heard)
 
     async def process(self, frame):
         if isinstance(frame, TTSAudio):
             data = fade(frame.samples)
             now = self.clock()
+            self._begin_reply(frame.turn)
             if self._play_end is None:
                 start = now + self.start_delay
                 self.first_audio = self.first_callback = start
@@ -147,10 +228,19 @@ class SimSpeaker(_SpeakerBase):
                 self._add_gap(round(max(0.0, now - self._play_end) * TTS_SR))
                 start = max(now, self._play_end)
             self._play_end = start + len(data) / TTS_SR
+        elif isinstance(frame, Control) and frame.name == "sentence_end":
+            self._begin_reply(frame.turn)
+            self._markers.append((self.clock() if self._play_end is None else self._play_end, frame.value))
         elif isinstance(frame, Control) and frame.name == "reply_end":
+            self._wake.clear()
             if self._play_end is not None:
-                await asyncio.sleep(max(0.0, self._play_end - self.clock()))
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(self._wake.wait(), max(0.0, self._play_end - self.clock()))
+            if self.turn > frame.turn:
+                return
             self._play_end = None
+            self._markers.clear()
+            self._reply_turn = None
             self._finish_reply()
             self.gate.set()
         return
