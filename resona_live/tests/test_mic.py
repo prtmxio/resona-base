@@ -1,0 +1,128 @@
+import asyncio
+
+import numpy as np
+
+from resona_live.frames import AudioIn, Interrupt
+from resona_live.processors.mic import FRAME, MicSource
+
+LOUD = 0.3 * np.ones(FRAME, dtype=np.float32)
+QUIET = np.zeros(FRAME, dtype=np.float32)
+
+
+def drive(blocks, gate_set=True):
+    events = []
+    gate = asyncio.Event()
+    if gate_set:
+        gate.set()
+    src = MicSource(gate)
+    src.broadcast = events.append
+
+    async def push(frame):
+        events.append(frame)
+
+    src.push = push
+
+    async def main():
+        task = asyncio.create_task(src.listen())
+        for i, b in enumerate(blocks):
+            src.frames.put_nowait((b, float(i)))
+        while not src.frames.empty():
+            await asyncio.sleep(0.001)
+        await asyncio.sleep(0.01)
+        task.cancel()
+
+    asyncio.run(main())
+    return src, events
+
+
+def test_silence_pushes_nothing():
+    src, events = drive([QUIET] * 50)
+    assert events == [] and src.fires == []
+
+
+def test_tone_fires_with_preroll():
+    rng = np.random.default_rng(0)
+    blocks = [(0.001 * rng.standard_normal(FRAME)).astype(np.float32) for _ in range(12)] + [LOUD] * 10
+    src, events = drive(blocks)
+    assert len(events) == 1 and isinstance(events[0], AudioIn)
+    assert events[0].samples.shape == (8000,)
+    assert np.array_equal(events[0].samples, np.concatenate(blocks[-20:]))
+    assert events[0].turn == 1
+
+
+def test_short_burst_does_not_fire():
+    src, events = drive([QUIET] * 5 + [LOUD] * 9 + [QUIET] * 5)
+    assert events == []
+
+
+def test_two_frame_dip_still_fires():
+    src, events = drive([LOUD] * 5 + [QUIET] * 2 + [LOUD] * 5)
+    assert len(events) == 1
+
+
+def test_three_frame_dip_resets():
+    src, events = drive([LOUD] * 5 + [QUIET] * 3 + [LOUD] * 5)
+    assert events == []
+
+
+def test_cough_bursts_do_not_fire():
+    src, events = drive([LOUD] * 6 + [QUIET] * 4 + [LOUD] * 6)
+    assert events == []
+
+
+def test_floor_broadcasts_interrupt_before_audio_and_sets_gate():
+    src, events = drive([QUIET] * 5 + [LOUD] * 10, gate_set=False)
+    assert isinstance(events[0], Interrupt) and events[0].turn == 1
+    assert isinstance(events[1], AudioIn) and events[1].turn == 1
+    assert len(events) == 2
+    assert src.gate.is_set() and src.turn == 1
+    assert src.fires[0][2] is True
+
+
+def test_idle_fire_has_no_interrupt():
+    src, events = drive([LOUD] * 10)
+    assert [type(e) for e in events] == [AudioIn]
+    assert src.fires[0][2] is False
+
+
+def test_blocks_after_fire_are_3200_of_new_turn():
+    src, events = drive([QUIET] * 10 + [LOUD] * 10 + [LOUD] * 16 + [LOUD] * 3, gate_set=False)
+    audio = events[1:]
+    assert [e.samples.shape for e in audio] == [(8000,), (3200,), (3200,)]
+    assert all(e.turn == 1 for e in audio)
+
+
+def test_floor_without_speech_pushes_nothing():
+    src, events = drive([QUIET] * 30, gate_set=False)
+    assert events == [] and src.turn == 0
+
+
+def test_fire_log_onset_before_fire():
+    src, _ = drive([QUIET] * 3 + [LOUD] * 10)
+    onset, t_fire, interrupt = src.fires[0]
+    assert onset == 3.0 and onset <= t_fire and interrupt is False
+
+
+def test_listening_ends_when_gate_clears():
+    async def main():
+        gate = asyncio.Event()
+        gate.set()
+        src = MicSource(gate)
+        src.broadcast = lambda f: None
+
+        async def push(frame):
+            pass
+
+        src.push = push
+        task = asyncio.create_task(src.listen())
+        for _ in range(10):
+            src.frames.put_nowait((LOUD, 0.0))
+        await asyncio.sleep(0.01)
+        assert src.listening
+        gate.clear()
+        src.frames.put_nowait((QUIET, 0.0))
+        await asyncio.sleep(0.01)
+        task.cancel()
+        return src.listening
+
+    assert asyncio.run(main()) is False
