@@ -126,7 +126,14 @@ async def warmup(app: App) -> None:
             gen.close()
 
     def tts(c) -> None:
-        list(app.tts.fn("Hello there.", c.profile, c.language))
+        # a draw can come back empty at random ("No valid speech tokens"); that is not a load failure
+        for attempt in range(3):
+            try:
+                list(app.tts.fn("Hello there, it is nice to meet you.", c.profile, c.language))
+                return
+            except ValueError as e:
+                if "No valid speech tokens" not in str(e) or attempt == 2:
+                    raise
 
     steps = [
         ("turn", app.turn.pool, lambda: app.turn.fn(zeros, MIC_SR)),
