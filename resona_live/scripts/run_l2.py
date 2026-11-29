@@ -39,7 +39,7 @@ RESET_TRIES = 3
 CTX_FRAMES = 40
 TRACE_FRAMES = round(0.1 * MIC_SR / FRAME)
 MAX_FALSE_REPLIES = 3
-PROMPT = "Tell me a long story about a lighthouse keeper, at least ten sentences."
+PROMPT = "Tell me a short story about a lighthouse keeper in about four sentences."
 
 REPLY = [f"Sentence {i} here, then {i} more, and {i} end." for i in range(1, 5)]
 PIECE_S = 0.04
