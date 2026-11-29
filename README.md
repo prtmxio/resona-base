@@ -1,6 +1,6 @@
 # Resona
 
-This repo holds two parts: `resona_base/` (the speech engine, v1.1, described below) and `resona_live/` (the real-time runtime: L0 to L2 done with open items, L3 next; see below).
+This repo holds two parts: `resona_base/` (the speech engine, v1.1, described below) and `resona_live/` (the real-time runtime: L0 to L3 done with open items; see below).
 
 ## resona_base
 
@@ -290,7 +290,7 @@ The real-time runtime. It uses `resona_base` only through its five functions and
 Each model is one processor with its own single-worker pool, connected by bounded queues of
 frozen frames (`AudioIn`, `TurnEnd`, `Transcript`, `LLMText`, `TTSAudio`, `Interrupt`, `Control`),
 and every frame carries a turn number so stale work is dropped. Status: L0 (runtime core),
-L1 (overlap) and L2 (barge-in) are done, with the open items listed under Barge-in. L3 (switchable companions) is next.
+L1 (overlap), L2 (barge-in) and L3 (switchable companions) are done, with the open items listed under Barge-in and Companions.
 
 **Latency (L1).** About 3.2 to 4.3 s from the turn-end decision to first audio (medians across
 L1 runs on recorded clips; individual turns range from about 1.6 s to 20 s). Chunked TTS was not
@@ -334,3 +334,31 @@ sentence and drain; results in `resona_live/eval/results/l2_auto_30.json`):
 - Not covered: the live mic hardware path (only 2 human-spoken cuts were measured, at 444 and
   449 ms), echo from speakers, other voices, other rooms. A running TTS draw cannot be stopped,
   so the next reply can wait for the current draw to finish.
+
+### Companions (L3)
+`python -m resona_live.app` runs a conversation with any of several voices, fully offline
+(it forces the Hugging Face offline mode and refuses to start if another GPU job is running).
+Companions are listed in a TOML file (`companions.example.toml`; a local `companions.toml` is
+gitignored): a name, a `VoiceProfile`, a language and a short personality. The personality is sent
+as a first message in that companion's own history, so `resona_base.generate` is unchanged. Each
+companion keeps a separate in-memory history (oldest turns are dropped past 6000 characters).
+Type a number or a name to switch; the switch is applied only once the current reply has ended
+and the mic is idle, never in the middle of a reply. Quit with `quit`.
+
+Checked with `scripts/run_l3.py --auto --sink device --repeats 3` (real models, recorded clips as
+the mic, a scripted conversation: reply, switch typed mid-reply, reply, barge-in, switch at idle,
+reply, quit; `eval/results/l3_real_device.json`) and once more with no network interface at all
+(`l3_offline.json`, one repeat):
+
+- All checks passed in both runs: each reply used the active companion's voice and an exact
+  per-companion message list, switches applied only at idle, the barge-in cut a reply, quit took
+  0.03 s. Zero INET connect attempts were seen at the Python level (C libraries are not covered).
+- **Latency is bimodal.** When Smart Turn ended the turn (8 of 18 turns), the first audio came
+  about 1.6 to 4.7 s after the last speech frame. In the other 10 the turn only ended at the 20 s
+  cap, giving 20 to 28 s (the median over all replies is about 22 s, which is not a usable
+  number). The same clips fail to end turns as in the L2 re-listen, even with silence fed
+  continuously, so the clip tail was not the cause. Not yet diagnosed; the first reply after a
+  switch is not slower once this is accounted for.
+- Not covered: a real human conversation (tested only with recorded clips), spoken confirmation
+  of a switch, and personalities were not judged by listening.
+
