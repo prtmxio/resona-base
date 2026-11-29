@@ -1,0 +1,814 @@
+{
+  "args": {
+    "fake": "False",
+    "trials": "None",
+    "auto_trials": "30",
+    "calibrate": "False",
+    "false_trigger": "False",
+    "replies": "30",
+    "seed": "7",
+    "out": "l2_auto_30.json"
+  },
+  "trials": [
+    {
+      "kind": "boundary",
+      "clip": "pure-EN_1",
+      "remaining_s": 0.0,
+      "late": false,
+      "slow": false,
+      "relisten": false,
+      "relisten_reasons": [
+        "no new generate call within 20 s of the cut",
+        "no TurnEnd for the new turn within 20 s",
+        "no transcript for the new turn"
+      ],
+      "turn": 2,
+      "heard": 1,
+      "detect_ms": 277.42400800343603,
+      "stop_ms": 424.89129200112075,
+      "out_ms": 147.46728399768472,
+      "fade_ok": true,
+      "clean": true,
+      "reasons": []
+    },
+    {
+      "kind": "drain",
+      "clip": "pure-EN_2",
+      "remaining_s": 0.44266666666666665,
+      "late": false,
+      "slow": false,
+      "relisten": false,
+      "relisten_reasons": [
+        "no new generate call within 20 s of the cut",
+        "no TurnEnd for the new turn within 20 s",
+        "no transcript for the new turn"
+      ],
+      "turn": 5,
+      "heard": 3,
+      "detect_ms": 230.79562799830455,
+      "stop_ms": 391.99786266181036,
+      "out_ms": 161.2022346635058,
+      "fade_ok": true,
+      "clean": true,
+      "reasons": []
+    },
+    {
+      "kind": "boundary",
+      "clip": "pure-EN_3",
+      "remaining_s": 6.224,
+      "late": false,
+      "slow": false,
+      "relisten": true,
+      "relisten_reasons": [],
+      "turn": 8,
+      "heard": 1,
+      "detect_ms": 252.6490999989619,
+      "stop_ms": 392.7843369965558,
+      "out_ms": 140.1352369975939,
+      "fade_ok": true,
+      "clean": true,
+      "reasons": []
+    },
+    {
+      "kind": "drain",
+      "clip": "pure-EN_4",
+      "remaining_s": 0.44,
+      "late": false,
+      "slow": false,
+      "relisten": true,
+      "relisten_reasons": [],
+      "turn": 11,
+      "heard": 3,
+      "detect_ms": 256.54537199807237,
+      "stop_ms": 434.0822406629741,
+      "out_ms": 177.5368686649017,
+      "fade_ok": true,
+      "clean": true,
+      "reasons": []
+    },
+    {
+      "kind": "early",
+      "clip": "pure-EN_1",
+      "remaining_s": 12.016,
+      "late": false,
+      "slow": false,
+      "relisten": false,
+      "relisten_reasons": [
+        "no new generate call within 20 s of the cut",
+        "no TurnEnd for the new turn within 20 s",
+        "no transcript for the new turn"
+      ],
+      "turn": 14,
+      "heard": 0,
+      "detect_ms": 279.46892399995704,
+      "stop_ms": 418.65898733158247,
+      "out_ms": 139.19006333162542,
+      "fade_ok": true,
+      "clean": true,
+      "reasons": []
+    },
+    {
+      "kind": "last",
+      "clip": "pure-EN_2",
+      "remaining_s": 21.013333333333332,
+      "late": false,
+      "slow": false,
+      "relisten": false,
+      "relisten_reasons": [
+        "no new generate call within 20 s of the cut",
+        "no TurnEnd for the new turn within 20 s",
+        "no transcript for the new turn"
+      ],
+      "turn": 17,
+      "heard": 1,
+      "detect_ms": 230.57853100181092,
+      "stop_ms": 371.02580800274154,
+      "out_ms": 140.44727700093063,
+      "fade_ok": true,
+      "clean": true,
+      "reasons": []
+    },
+    {
+      "kind": "boundary",
+      "clip": "pure-EN_3",
+      "remaining_s": 8.658666666666667,
+      "late": false,
+      "slow": false,
+      "relisten": true,
+      "relisten_reasons": [],
+      "turn": 20,
+      "heard": 1,
+      "detect_ms": 256.34603300204617,
+      "stop_ms": 436.179328331491,
+      "out_ms": 179.8332953294448,
+      "fade_ok": true,
+      "clean": true,
+      "reasons": []
+    },
+    {
+      "kind": "think",
+      "clip": "pure-EN_4",
+      "remaining_s": 0.0,
+      "late": false,
+      "slow": false,
+      "relisten": true,
+      "relisten_reasons": [],
+      "turn": 23,
+      "heard": null,
+      "detect_ms": 254.66056799996295,
+      "stop_ms": null,
+      "out_ms": null,
+      "fade_ok": null,
+      "clean": true,
+      "reasons": []
+    },
+    {
+      "kind": "early",
+      "clip": "pure-EN_1",
+      "remaining_s": 8.261333333333333,
+      "late": false,
+      "slow": false,
+      "relisten": false,
+      "relisten_reasons": [
+        "no new generate call within 20 s of the cut",
+        "no TurnEnd for the new turn within 20 s",
+        "no transcript for the new turn"
+      ],
+      "turn": 26,
+      "heard": 0,
+      "detect_ms": 277.7001409995137,
+      "stop_ms": 447.8777286676632,
+      "out_ms": 170.1775876681495,
+      "fade_ok": true,
+      "clean": true,
+      "reasons": []
+    },
+    {
+      "kind": "mid",
+      "clip": "pure-EN_2",
+      "remaining_s": 7.317333333333333,
+      "late": false,
+      "slow": false,
+      "relisten": false,
+      "relisten_reasons": [
+        "no new generate call within 20 s of the cut",
+        "no TurnEnd for the new turn within 20 s",
+        "no transcript for the new turn"
+      ],
+      "turn": 29,
+      "heard": 0,
+      "detect_ms": 231.98198799946113,
+      "stop_ms": 403.23789566537016,
+      "out_ms": 171.25590766590904,
+      "fade_ok": true,
+      "clean": true,
+      "reasons": []
+    },
+    {
+      "kind": "boundary",
+      "clip": "pure-EN_3",
+      "remaining_s": 0.0,
+      "late": false,
+      "slow": false,
+      "relisten": true,
+      "relisten_reasons": [],
+      "turn": 32,
+      "heard": 1,
+      "detect_ms": 256.90139699872816,
+      "stop_ms": 425.78740933095105,
+      "out_ms": 168.8860123322229,
+      "fade_ok": true,
+      "clean": true,
+      "reasons": []
+    },
+    {
+      "kind": "last",
+      "clip": "pure-EN_4",
+      "remaining_s": 26.366666666666667,
+      "late": false,
+      "slow": false,
+      "relisten": true,
+      "relisten_reasons": [],
+      "turn": 35,
+      "heard": 1,
+      "detect_ms": 256.3514649991703,
+      "stop_ms": 432.749983996473,
+      "out_ms": 176.39851899730274,
+      "fade_ok": true,
+      "clean": true,
+      "reasons": []
+    },
+    {
+      "kind": "mid",
+      "clip": "pure-EN_1",
+      "remaining_s": 6.722666666666667,
+      "late": false,
+      "slow": false,
+      "relisten": false,
+      "relisten_reasons": [
+        "no new generate call within 20 s of the cut",
+        "no TurnEnd for the new turn within 20 s",
+        "no transcript for the new turn"
+      ],
+      "turn": 38,
+      "heard": 0,
+      "detect_ms": 280.60694499799865,
+      "stop_ms": 432.3663859941007,
+      "out_ms": 151.75944099610206,
+      "fade_ok": true,
+      "clean": true,
+      "reasons": []
+    },
+    {
+      "kind": "mid",
+      "clip": "pure-EN_2",
+      "remaining_s": 17.068,
+      "late": false,
+      "slow": false,
+      "relisten": false,
+      "relisten_reasons": [
+        "no new generate call within 20 s of the cut",
+        "no TurnEnd for the new turn within 20 s",
+        "no transcript for the new turn"
+      ],
+      "turn": 41,
+      "heard": 0,
+      "detect_ms": 231.09087299962994,
+      "stop_ms": 409.4207923299109,
+      "out_ms": 178.32991933028097,
+      "fade_ok": true,
+      "clean": true,
+      "reasons": []
+    },
+    {
+      "kind": "drain",
+      "clip": "pure-EN_3",
+      "remaining_s": 0.4186666666666667,
+      "late": false,
+      "slow": false,
+      "relisten": true,
+      "relisten_reasons": [],
+      "turn": 44,
+      "heard": 3,
+      "detect_ms": 255.3187630001048,
+      "stop_ms": 433.9743099990301,
+      "out_ms": 178.65554699892527,
+      "fade_ok": true,
+      "clean": true,
+      "reasons": []
+    },
+    {
+      "kind": "think",
+      "clip": "pure-EN_4",
+      "remaining_s": 0.0,
+      "late": false,
+      "slow": false,
+      "relisten": true,
+      "relisten_reasons": [],
+      "turn": 47,
+      "heard": null,
+      "detect_ms": 255.24827999834088,
+      "stop_ms": null,
+      "out_ms": null,
+      "fade_ok": null,
+      "clean": true,
+      "reasons": []
+    },
+    {
+      "kind": "early",
+      "clip": "pure-EN_1",
+      "remaining_s": 13.064,
+      "late": false,
+      "slow": false,
+      "relisten": false,
+      "relisten_reasons": [
+        "no new generate call within 20 s of the cut",
+        "no TurnEnd for the new turn within 20 s",
+        "no transcript for the new turn"
+      ],
+      "turn": 50,
+      "heard": 0,
+      "detect_ms": 281.6399449984601,
+      "stop_ms": 447.77939499908825,
+      "out_ms": 166.13945000062813,
+      "fade_ok": true,
+      "clean": true,
+      "reasons": []
+    },
+    {
+      "kind": "think",
+      "clip": "pure-EN_2",
+      "remaining_s": 0.0,
+      "late": false,
+      "slow": false,
+      "relisten": false,
+      "relisten_reasons": [
+        "no new generate call within 20 s of the cut",
+        "no TurnEnd for the new turn within 20 s",
+        "no transcript for the new turn"
+      ],
+      "turn": 53,
+      "heard": null,
+      "detect_ms": 233.49150600188295,
+      "stop_ms": null,
+      "out_ms": null,
+      "fade_ok": null,
+      "clean": true,
+      "reasons": []
+    },
+    {
+      "kind": "last",
+      "clip": "pure-EN_3",
+      "remaining_s": 14.786666666666667,
+      "late": false,
+      "slow": false,
+      "relisten": true,
+      "relisten_reasons": [],
+      "turn": 56,
+      "heard": 1,
+      "detect_ms": 255.32847499925992,
+      "stop_ms": 395.479824332142,
+      "out_ms": 140.1513493328821,
+      "fade_ok": true,
+      "clean": true,
+      "reasons": []
+    },
+    {
+      "kind": "early",
+      "clip": "pure-EN_4",
+      "remaining_s": 9.266666666666667,
+      "late": false,
+      "slow": false,
+      "relisten": true,
+      "relisten_reasons": [],
+      "turn": 59,
+      "heard": 0,
+      "detect_ms": 259.90158100103145,
+      "stop_ms": 420.9176779986592,
+      "out_ms": 161.01609699762776,
+      "fade_ok": true,
+      "clean": true,
+      "reasons": []
+    },
+    {
+      "kind": "think",
+      "clip": "pure-EN_1",
+      "remaining_s": 0.0,
+      "late": false,
+      "slow": false,
+      "relisten": false,
+      "relisten_reasons": [
+        "no new generate call within 20 s of the cut",
+        "no TurnEnd for the new turn within 20 s",
+        "no transcript for the new turn"
+      ],
+      "turn": 62,
+      "heard": null,
+      "detect_ms": 283.5504049980955,
+      "stop_ms": null,
+      "out_ms": null,
+      "fade_ok": null,
+      "clean": true,
+      "reasons": []
+    },
+    {
+      "kind": "drain",
+      "clip": "pure-EN_2",
+      "remaining_s": 0.416,
+      "late": false,
+      "slow": false,
+      "relisten": false,
+      "relisten_reasons": [
+        "no new generate call within 20 s of the cut",
+        "no TurnEnd for the new turn within 20 s",
+        "no transcript for the new turn"
+      ],
+      "turn": 65,
+      "heard": 3,
+      "detect_ms": 230.76794699954917,
+      "stop_ms": 392.3750786634628,
+      "out_ms": 161.6071316639136,
+      "fade_ok": true,
+      "clean": true,
+      "reasons": []
+    },
+    {
+      "kind": "boundary",
+      "clip": "pure-EN_3",
+      "remaining_s": 15.414666666666667,
+      "late": false,
+      "slow": false,
+      "relisten": true,
+      "relisten_reasons": [],
+      "turn": 68,
+      "heard": 1,
+      "detect_ms": 255.48698700004024,
+      "stop_ms": 435.56050599727314,
+      "out_ms": 180.0735189972329,
+      "fade_ok": true,
+      "clean": true,
+      "reasons": []
+    },
+    {
+      "kind": "drain",
+      "clip": "pure-EN_4",
+      "remaining_s": 0.44133333333333336,
+      "late": false,
+      "slow": false,
+      "relisten": true,
+      "relisten_reasons": [],
+      "turn": 71,
+      "heard": 3,
+      "detect_ms": 254.87834399973508,
+      "stop_ms": 435.049028332287,
+      "out_ms": 180.1706843325519,
+      "fade_ok": true,
+      "clean": true,
+      "reasons": []
+    },
+    {
+      "kind": "mid",
+      "clip": "pure-EN_1",
+      "remaining_s": 13.757333333333333,
+      "late": false,
+      "slow": false,
+      "relisten": false,
+      "relisten_reasons": [
+        "no new generate call within 20 s of the cut",
+        "no TurnEnd for the new turn within 20 s",
+        "no transcript for the new turn"
+      ],
+      "turn": 74,
+      "heard": 0,
+      "detect_ms": 282.0617769975797,
+      "stop_ms": 454.4510049963719,
+      "out_ms": 172.3892279987922,
+      "fade_ok": true,
+      "clean": true,
+      "reasons": []
+    },
+    {
+      "kind": "early",
+      "clip": "pure-EN_2",
+      "remaining_s": 10.224,
+      "late": false,
+      "slow": false,
+      "relisten": false,
+      "relisten_reasons": [
+        "no new generate call within 20 s of the cut",
+        "no TurnEnd for the new turn within 20 s",
+        "no transcript for the new turn"
+      ],
+      "turn": 77,
+      "heard": 0,
+      "detect_ms": 228.91768800036516,
+      "stop_ms": 397.5387789978413,
+      "out_ms": 168.62109099747613,
+      "fade_ok": true,
+      "clean": true,
+      "reasons": []
+    },
+    {
+      "kind": "mid",
+      "clip": "pure-EN_3",
+      "remaining_s": 13.030666666666667,
+      "late": false,
+      "slow": false,
+      "relisten": true,
+      "relisten_reasons": [],
+      "turn": 80,
+      "heard": 0,
+      "detect_ms": 257.22375199984526,
+      "stop_ms": 430.4253186637652,
+      "out_ms": 173.20156666391995,
+      "fade_ok": true,
+      "clean": true,
+      "reasons": []
+    },
+    {
+      "kind": "think",
+      "clip": "pure-EN_4",
+      "remaining_s": 0.0,
+      "late": false,
+      "slow": false,
+      "relisten": true,
+      "relisten_reasons": [],
+      "turn": 83,
+      "heard": null,
+      "detect_ms": 258.5693260007247,
+      "stop_ms": null,
+      "out_ms": null,
+      "fade_ok": null,
+      "clean": true,
+      "reasons": []
+    },
+    {
+      "kind": "last",
+      "clip": "pure-EN_1",
+      "remaining_s": 15.48,
+      "late": false,
+      "slow": false,
+      "relisten": false,
+      "relisten_reasons": [
+        "no new generate call within 20 s of the cut",
+        "no TurnEnd for the new turn within 20 s",
+        "no transcript for the new turn"
+      ],
+      "turn": 86,
+      "heard": 3,
+      "detect_ms": 281.0151770027005,
+      "stop_ms": 420.41572100060876,
+      "out_ms": 139.40054399790824,
+      "fade_ok": true,
+      "clean": true,
+      "reasons": []
+    },
+    {
+      "kind": "last",
+      "clip": "pure-EN_2",
+      "remaining_s": 14.278666666666666,
+      "late": false,
+      "slow": false,
+      "relisten": false,
+      "relisten_reasons": [
+        "no new generate call within 20 s of the cut",
+        "no TurnEnd for the new turn within 20 s",
+        "no transcript for the new turn"
+      ],
+      "turn": 89,
+      "heard": 2,
+      "detect_ms": 229.62412099877838,
+      "stop_ms": 385.48828799685,
+      "out_ms": 155.8641669980716,
+      "fade_ok": true,
+      "clean": true,
+      "reasons": []
+    }
+  ],
+  "summary": {
+    "clean": 30,
+    "n": 30,
+    "late": 0,
+    "failures": [],
+    "relisten": {
+      "ok": 14,
+      "n": 30,
+      "failures": [
+        [
+          0,
+          "boundary",
+          [
+            "no new generate call within 20 s of the cut",
+            "no TurnEnd for the new turn within 20 s",
+            "no transcript for the new turn"
+          ]
+        ],
+        [
+          1,
+          "drain",
+          [
+            "no new generate call within 20 s of the cut",
+            "no TurnEnd for the new turn within 20 s",
+            "no transcript for the new turn"
+          ]
+        ],
+        [
+          4,
+          "early",
+          [
+            "no new generate call within 20 s of the cut",
+            "no TurnEnd for the new turn within 20 s",
+            "no transcript for the new turn"
+          ]
+        ],
+        [
+          5,
+          "last",
+          [
+            "no new generate call within 20 s of the cut",
+            "no TurnEnd for the new turn within 20 s",
+            "no transcript for the new turn"
+          ]
+        ],
+        [
+          8,
+          "early",
+          [
+            "no new generate call within 20 s of the cut",
+            "no TurnEnd for the new turn within 20 s",
+            "no transcript for the new turn"
+          ]
+        ],
+        [
+          9,
+          "mid",
+          [
+            "no new generate call within 20 s of the cut",
+            "no TurnEnd for the new turn within 20 s",
+            "no transcript for the new turn"
+          ]
+        ],
+        [
+          12,
+          "mid",
+          [
+            "no new generate call within 20 s of the cut",
+            "no TurnEnd for the new turn within 20 s",
+            "no transcript for the new turn"
+          ]
+        ],
+        [
+          13,
+          "mid",
+          [
+            "no new generate call within 20 s of the cut",
+            "no TurnEnd for the new turn within 20 s",
+            "no transcript for the new turn"
+          ]
+        ],
+        [
+          16,
+          "early",
+          [
+            "no new generate call within 20 s of the cut",
+            "no TurnEnd for the new turn within 20 s",
+            "no transcript for the new turn"
+          ]
+        ],
+        [
+          17,
+          "think",
+          [
+            "no new generate call within 20 s of the cut",
+            "no TurnEnd for the new turn within 20 s",
+            "no transcript for the new turn"
+          ]
+        ],
+        [
+          20,
+          "think",
+          [
+            "no new generate call within 20 s of the cut",
+            "no TurnEnd for the new turn within 20 s",
+            "no transcript for the new turn"
+          ]
+        ],
+        [
+          21,
+          "drain",
+          [
+            "no new generate call within 20 s of the cut",
+            "no TurnEnd for the new turn within 20 s",
+            "no transcript for the new turn"
+          ]
+        ],
+        [
+          24,
+          "mid",
+          [
+            "no new generate call within 20 s of the cut",
+            "no TurnEnd for the new turn within 20 s",
+            "no transcript for the new turn"
+          ]
+        ],
+        [
+          25,
+          "early",
+          [
+            "no new generate call within 20 s of the cut",
+            "no TurnEnd for the new turn within 20 s",
+            "no transcript for the new turn"
+          ]
+        ],
+        [
+          28,
+          "last",
+          [
+            "no new generate call within 20 s of the cut",
+            "no TurnEnd for the new turn within 20 s",
+            "no transcript for the new turn"
+          ]
+        ],
+        [
+          29,
+          "last",
+          [
+            "no new generate call within 20 s of the cut",
+            "no TurnEnd for the new turn within 20 s",
+            "no transcript for the new turn"
+          ]
+        ]
+      ]
+    },
+    "stop_ms": {
+      "median": 424.89129200112075,
+      "p95": 447.8580619339482,
+      "n": 25
+    },
+    "detect_ms": {
+      "median": 255.9165100010432,
+      "p95": 281.8719525979759,
+      "n": 30
+    },
+    "out_ms": {
+      "median": 168.62109099747613,
+      "p95": 180.02547426367528,
+      "n": 25
+    },
+    "stop_pass": true,
+    "by_kind": {
+      "think": {
+        "n": 5,
+        "clean": 5,
+        "late": 0,
+        "stop_median": NaN
+      },
+      "early": {
+        "n": 5,
+        "clean": 5,
+        "late": 0,
+        "stop_median": 420.9176779986592
+      },
+      "mid": {
+        "n": 5,
+        "clean": 5,
+        "late": 0,
+        "stop_median": 430.4253186637652
+      },
+      "boundary": {
+        "n": 5,
+        "clean": 5,
+        "late": 0,
+        "stop_median": 425.78740933095105
+      },
+      "last": {
+        "n": 5,
+        "clean": 5,
+        "late": 0,
+        "stop_median": 395.479824332142
+      },
+      "drain": {
+        "n": 5,
+        "clean": 5,
+        "late": 0,
+        "stop_median": 433.9743099990301
+      }
+    },
+    "fade_fail": 0,
+    "fade": "25/25",
+    "live_mic_estimate": {
+      "frame_ms": 25,
+      "input_latency_ms": 25,
+      "stop_median": 474.89129200112075,
+      "stop_p95": 497.8580619339482,
+      "stop_pass": false
+    },
+    "unsettled": false,
+    "deadline": false,
+    "late_fraction": 0.0,
+    "pass": false,
+    "problems": [
+      "live-mic lower-bound estimate over target (median 475, p95 498)"
+    ]
+  }
+}
