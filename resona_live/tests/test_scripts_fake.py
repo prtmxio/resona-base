@@ -184,3 +184,9 @@ def test_run_l1_rejects_mode_both_with_pools_both():
     proc = subprocess.run([sys.executable, str(SCRIPTS / "run_l1.py"), "--fake", "--pools", "both", "--mode", "both"],
                           capture_output=True, text=True)
     assert proc.returncode != 0 and "--pools both" in proc.stderr
+
+
+def test_run_l2_fake_all_clean(tmp_path):
+    data = run_fake("run_l2.py", tmp_path, "--trials", "6")
+    assert data["summary"]["clean"] == data["summary"]["n"] == 6 and not data["summary"]["failures"]
+    assert all("transcript" not in t for t in data["trials"])

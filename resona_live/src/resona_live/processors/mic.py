@@ -32,13 +32,18 @@ class MicSource(Processor):
         self.onset = 0.0
         self.fires: list[tuple[float, float, bool]] = []
         self.latency = 0.0
+        self.overflows = 0
 
     async def run(self) -> None:
         import sounddevice as sd
 
+        if self.broadcast is None:
+            raise RuntimeError("MicSource.broadcast must be set to Pipeline.broadcast before run()")
         loop = asyncio.get_running_loop()
 
         def callback(indata, n, time_info, status):
+            if status.input_overflow:
+                self.overflows += 1
             adc = time.perf_counter() - (time_info.currentTime - time_info.inputBufferAdcTime)
             block = indata[:, 0].copy()  # (FRAME, 1) -> (FRAME,)
             loop.call_soon_threadsafe(self.frames.put_nowait, (block, adc))
