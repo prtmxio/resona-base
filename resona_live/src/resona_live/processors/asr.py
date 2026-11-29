@@ -22,6 +22,7 @@ class ASR(Processor):
         self.fn = fn or _default_fn()
         self.language = language
         self.early = early
+        self.carry = ""
         self.spec: tuple[int, int, str] | None = None
         self.spec_hits = self.spec_misses = self.spec_skipped = 0
 
@@ -49,4 +50,9 @@ class ASR(Processor):
         else:
             self.spec_misses += bool(spec)
             text = await self._transcribe(frame.samples)
+        text = f"{self.carry} {text}".strip()
+        if self.turn > frame.turn:
+            self.carry = text
+            return
+        self.carry = ""
         yield Transcript(frame.turn, text) if text else Control(frame.turn, "reply_end")

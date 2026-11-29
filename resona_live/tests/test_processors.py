@@ -652,3 +652,58 @@ def test_importing_processors_does_not_import_resona_base():
         "sys.exit('resona_base' in sys.modules)"
     )
     assert subprocess.run([sys.executable, "-c", code]).returncode == 0
+
+
+def scripted_asr(*texts):
+    it = iter(texts)
+    return ASR(pool(), lambda a, sr, lang: next(it))
+
+
+def test_asr_interrupt_during_transcription_carries_and_emits_nothing():
+    asr = scripted_asr("hello")
+    asr.turn = 1
+
+    assert asyncio.run(collect(asr, TurnEnd(0, audio(2, 1)))) == [] and asr.carry == "hello"
+
+
+def test_asr_carry_prepended_once_then_cleared():
+    asr = scripted_asr("hello", "there", "again")
+    asr.turn = 1
+
+    async def go():
+        await collect(asr, TurnEnd(0, audio(2, 1)))
+        return await collect(asr, TurnEnd(1, audio(2, 1))), await collect(asr, TurnEnd(1, audio(2, 1)))
+
+    first, second = asyncio.run(go())
+    assert first == [Transcript(1, "hello there")] and second == [Transcript(1, "again")] and asr.carry == ""
+
+
+def test_asr_empty_transcript_leaves_no_carry_or_stray_space():
+    asr = scripted_asr("", "", "hi")
+    asr.turn = 1
+
+    async def go():
+        stale = await collect(asr, TurnEnd(0, audio(2, 1)))
+        return stale, await collect(asr, TurnEnd(1, audio(2, 1))), await collect(asr, TurnEnd(1, audio(2, 1)))
+
+    stale, empty, hi = asyncio.run(go())
+    assert stale == [] and empty == [Control(1, "reply_end")] and hi == [Transcript(1, "hi")]
+
+
+def test_turn_clears_gate_before_turn_end_is_emitted():
+    gate = asyncio.Event()
+    gate.set()
+    seen = []
+
+    async def go():
+        turn = Turn(pool(), lambda a, sr: True, gate=gate)
+        async for f in turn.process(AudioIn(0, np.full(BLOCK * 5, 0.3, np.float32))):
+            seen.append((type(f), gate.is_set()))
+
+    asyncio.run(go())
+    assert seen == [(TurnEnd, False)]
+
+
+def test_turn_without_gate_still_emits_turn_end():
+    out = feed_turn(Turn(pool(), lambda a, sr: True), [np.full(BLOCK * 5, 0.3, np.float32)])
+    assert [type(f) for f in out] == [TurnEnd]

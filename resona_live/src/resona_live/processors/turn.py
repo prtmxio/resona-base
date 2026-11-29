@@ -34,8 +34,10 @@ def _default_fn():
 
 
 class Turn(Processor):
-    def __init__(self, pool: ThreadPoolExecutor, fn=None, maxsize: int = 8, pause: bool = False):
+    def __init__(self, pool: ThreadPoolExecutor, fn=None, maxsize: int = 8, pause: bool = False,
+                 gate: asyncio.Event | None = None):
         super().__init__(maxsize)
+        self.gate = gate
         self.pause = pause
         self.pool = pool
         self.fn = fn or _default_fn()
@@ -73,4 +75,6 @@ class Turn(Processor):
             self.done = frame.turn
             self.buf, self.n = [], 0
             self.loudest, self.quiet_n, self.paused = 0.0, 0, False
+            if self.gate is not None:
+                self.gate.clear()
             yield TurnEnd(frame.turn, audio)
