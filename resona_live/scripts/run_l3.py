@@ -7,8 +7,10 @@ import os
 import socket
 import sys
 import tempfile
+import threading
 import time
 import tomllib
+import traceback
 from collections import deque
 from pathlib import Path
 from types import SimpleNamespace
@@ -29,11 +31,17 @@ from resona_live.processors.turn import MAX_S
 QUIT_TIMEOUT_S = 3
 FAKE_PIECE_S = 0.25
 FAKE_THINK_S = 0.05
-BARGE_DELAY_S = {True: 0.1, False: 1.0}
+BARGE_DELAY_S = 0.3
 SWITCH_TIMEOUT_S = 2
 
 
+class StepFailed(Exception):
+    pass
+
+
 def deny_network() -> list:
+    # python-layer evidence only: counts connect()/connect_ex() on INET sockets made through the socket module,
+    # not connections from native code that bypasses it
     attempts: list = []
 
     def guard(orig, fail):
@@ -85,6 +93,10 @@ def assistant(text):
     return {"role": "assistant", "content": text}
 
 
+def norm(messages: list[dict]) -> list[dict]:
+    return [{**m, "content": " ".join(m["content"].split())} for m in messages]
+
+
 def check_messages(calls: list[dict], companions: list, texts: list[str]) -> list[str]:
     errors, hist = [], {}
     if len(calls) != len(texts):
@@ -101,7 +113,7 @@ def check_messages(calls: list[dict], companions: list, texts: list[str]) -> lis
             h, sentences = prev
             options = [[*h, assistant(" ".join(sentences[:n])), user(text)] for n in range(1, len(sentences) + 1)]
             options.append([*h[:-1], user(f"{h[-1]['content']} {text}")])
-        match = next((o for o in options if cap(o) == call["messages"][2:]), None)
+        match = next((o for o in options if norm(cap(o)) == norm(call["messages"][2:])), None)
         if match is None:
             errors.append(f"call {i}: history does not match any expected list")
             match = options[0]
@@ -114,7 +126,7 @@ class Scenario:
         self.app, self.fake, self.tail = None, fake, tail_frames
         self.clips = itertools.cycle(clips)
         self.blocks: deque = deque()
-        self.task, self.recording = None, False
+        self.task, self.feeder_task, self.recording = None, None, False
         self.calls, self.texts, self.synth, self.turn_ends, self.audio_at, self.applied = [], [], [], [], [], []
         llm_fn, tts_fn = fns["llm"], fns["tts"]
 
@@ -172,11 +184,17 @@ class Scenario:
         self.blocks.extend((b, mark if i == speech - 1 else None) for i, b in enumerate(frames))
         return mark
 
-    async def wait(self, pred, timeout: float = REPLY_TIMEOUT_S) -> bool:
-        return await until(pred, timeout, self.task)
+    def feeder_alive(self) -> None:
+        if self.feeder_task.done():
+            self.feeder_task.result()
+            raise RuntimeError("feeder stopped")
 
-    async def settled(self, replies: int) -> bool:
-        return await self.wait(lambda: len(self.app.spk.replies) >= replies and self.app._idle())
+    async def wait(self, pred, timeout: float = REPLY_TIMEOUT_S, what: str = "condition") -> None:
+        if not await until(lambda: self.feeder_alive() or pred(), timeout, self.task):
+            raise StepFailed(f"{what} not reached within {timeout} s")
+
+    async def settled(self, replies: int) -> None:
+        await self.wait(lambda: len(self.app.spk.replies) >= replies and self.app._idle(), what="reply end")
 
     def row(self, label: str, mark: dict, ok: bool, start: dict, **checks) -> dict:
         first = next((t for t in self.audio_at[start["audio"] :] if "t" in mark and t >= mark["t"]), None)
@@ -198,41 +216,47 @@ class Scenario:
     async def reply(self, label: str, after_switch: bool = False) -> dict:
         s = self.begin()
         mark = self.say()
-        ok = await self.settled(s["replies"] + 1)
-        return {**self.row(label, mark, ok, s), "first_after_switch": after_switch}
+        await self.settled(s["replies"] + 1)
+        return {**self.row(label, mark, True, s), "first_after_switch": after_switch}
 
     async def switch_mid_reply(self) -> dict:
         a, s = self.app, self.begin()
         target = a.companions[(s["companion"] + 1) % len(a.companions)]
         mark = self.say()
-        await self.wait(lambda: len(self.audio_at) > s["audio"])
+        await self.wait(lambda: len(self.audio_at) > s["audio"], what="first audio")
+        was_busy = not a._idle()
         a.command(str(a.companions.index(target) + 1))
         queued = a.pending is target and a.active is a.companions[s["companion"]]
-        ok = await self.settled(s["replies"] + 1)
-        switched = await self.wait(lambda: a.active is target, SWITCH_TIMEOUT_S)
+        await self.settled(s["replies"] + 1)
+        await self.wait(lambda: a.active is target, SWITCH_TIMEOUT_S, "switch applied")
         entry = self.applied[s["applied"] :]
         after_reply = bool(entry) and entry[0]["idle"] and entry[0]["replies"] >= s["replies"] + 1
-        return {**self.row("switch_mid_reply", mark, ok, s), "first_after_switch": False,
-                "queued_not_applied": queued, "applied_after_reply_end": switched and after_reply}
+        return {**self.row("switch_mid_reply", mark, True, s), "first_after_switch": False,
+                "was_busy": was_busy, "queued_not_applied": queued, "applied_after_reply_end": after_reply}
 
     async def barge_in(self) -> dict:
         s = self.begin()
-        self.say()
-        await self.wait(lambda: len(self.audio_at) > s["audio"])
-        await asyncio.sleep(BARGE_DELAY_S[self.fake])
-        mark = self.say()
-        ok = await self.settled(s["replies"] + 2)
+        first = self.say()
+        await self.wait(lambda: len(self.audio_at) > s["audio"], what="first audio")
+        await asyncio.sleep(BARGE_DELAY_S)
+        precondition = not self.app.gate.is_set()
+        if precondition:
+            mark = self.say()
+        else:
+            print("barge_in: reply already finished before the clip, too short to test", flush=True)
+        await self.settled(s["replies"] + (2 if precondition else 1))
         cut = [r["interrupted"] for r in self.app.spk.replies[s["replies"] :]]
-        return {**self.row("barge_in", mark, ok, s), "first_after_switch": False, "interrupted": any(cut)}
+        return {**self.row("barge_in", mark if precondition else first, True, s), "first_after_switch": False,
+                "barge_precondition_ok": precondition, "too_short_to_test": not precondition, "interrupted": any(cut)}
 
     async def switch_at_idle(self, target) -> dict:
         a, s = self.app, self.begin()
-        await self.wait(a._idle)
+        await self.wait(a._idle, what="idle")
         t0 = time.perf_counter()
         a.command(target.name.lower())
-        switched = await self.wait(lambda: a.active is target, SWITCH_TIMEOUT_S)
+        await self.wait(lambda: a.active is target, SWITCH_TIMEOUT_S, "switch applied")
         entry = self.applied[s["applied"] :]
-        return {"step": "switch_at_idle", "companion": s["companion"], "switched": switched,
+        return {"step": "switch_at_idle", "companion": s["companion"], "switched": True,
                 "applied_at_idle": bool(entry) and entry[0]["idle"], "switch_ms": (time.perf_counter() - t0) * 1000}
 
     async def one_pass(self) -> list[dict]:
@@ -256,17 +280,17 @@ def summarize(rows: list[dict], quit_s: float | None, pipeline_error: str | None
         "replies_ended": all(r["replied"] for r in replies),
         "synth_matches_active": all(r["synth_ok"] for r in replies),
         "messages_exact": not message_errors,
-        "switch_queued_mid_reply": all(r["queued_not_applied"] and r["applied_after_reply_end"] for r in rows if r["step"] == "switch_mid_reply"),
+        "switch_queued_mid_reply": all(r["was_busy"] and r["queued_not_applied"] and r["applied_after_reply_end"] for r in rows if r["step"] == "switch_mid_reply"),
         "switches_applied_at_idle": all(r["switched"] and r["applied_at_idle"] for r in rows if r["step"] == "switch_at_idle"),
-        "barge_in_interrupted": all(r["interrupted"] for r in rows if r["step"] == "barge_in"),
+        "barge_in_interrupted": all(r["barge_precondition_ok"] and r["interrupted"] for r in rows if r["step"] == "barge_in"),
         "no_pipeline_exception": pipeline_error is None,
         "quit_within_3s": quit_s is not None and quit_s < QUIT_TIMEOUT_S,
     }
     if attempts is not None:
-        checks["zero_socket_attempts"] = not attempts
+        checks["zero_inet_connect_attempts_python_layer"] = not attempts
     return {
         "checks": checks, "ok": all(checks.values()), "message_errors": message_errors, "pipeline_error": pipeline_error,
-        "quit_s": quit_s, "socket_attempts": None if attempts is None else len(attempts),
+        "quit_s": quit_s, "inet_connect_attempts_python_layer": None if attempts is None else len(attempts),
         "latency_ms": {"reply": {"n": len(plain), "median": median(plain), "values": plain},
                        "first_after_switch": {"n": len(after), "median": median(after), "values": after}},
     }
@@ -276,20 +300,24 @@ async def drive(app: App, sc: Scenario, args, attempts) -> dict:
     sc.attach(app)
     sc.recording = True
     sc.task = asyncio.create_task(app.run())
-    feeder = asyncio.create_task(sc.feeder())
+    feeder = sc.feeder_task = asyncio.create_task(sc.feeder())
     rows, quit_s, error = [], None, None
     try:
         await asyncio.sleep(0.5)
         for rep in range(args.repeats):
             for r in await sc.one_pass():
                 rows.append({"repeat": rep, **r})
-                print(f"repeat {rep} {r['step']}: " + ("ok" if r.get("replied", r.get("switched")) else "FAILED"), flush=True)
+                print(f"repeat {rep} {r['step']}: done", flush=True)
         t0 = time.perf_counter()
         app.command("quit")
         await asyncio.wait_for(sc.task, QUIT_TIMEOUT_S)
         quit_s = time.perf_counter() - t0
+    except StepFailed as e:
+        error = f"StepFailed: {e}"
+        print(error, file=sys.stderr)
     except Exception as e:
-        error = f"{type(e).__name__}: {e}"
+        error = type(e).__name__
+        traceback.print_exc()
     finally:
         feeder.cancel()
         sc.task.cancel()
@@ -303,26 +331,27 @@ async def run(args, attempts) -> int:
         companions = fake_companions(Path(args.companions or ROOT / "companions.example.toml"))
         timing = FAKE_AUTO_TIMING
         sc = Scenario(fake_fns(), usable_clips(["fake_0", "fake_1"], fake_clips(), timing), round(timing["tail"] * MIC_SR / FRAME), True)
+        if len(companions) < 2:
+            sys.exit("run_l3 needs at least two companions")
         app = App(companions, fns=sc.fns, speaker=SimSpeaker, live_mic=False)
     else:
         refuse_if_busy()
         path = Path(args.companions or ROOT / "companions.toml")
         profiles_dir = os.environ.get("RESONA_PROFILES_DIR") or PROFILES_DIR
         companions = load_companions(path, load_profile, profiles_dir=profiles_dir)
+        if len(companions) < 2:
+            sys.exit("run_l3 needs at least two companions")
         device = select_audio_device() if args.sink == "device" else None
         timing = AUTO_TIMING
         sc = Scenario(real_fns(), usable_clips(DEFAULT_CLIPS, load_clips(DEFAULT_CLIPS), timing), round(timing["tail"] * MIC_SR / FRAME), False)
         app = App(companions, fns=sc.fns, device=device, speaker=SimSpeaker if args.sink == "sim" else None, live_mic=False)
         await warmup(app)
-    if len(companions) < 2:
-        sys.exit("run_l3 needs at least two companions")
     result = await drive(app, sc, args, attempts)
     result["args"] = {k: getattr(args, k) for k in ("fake", "auto", "sink", "repeats", "deny_network")}
-    if args.out:
-        out = args.out if args.out.is_absolute() else RESULTS_DIR / args.out
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(json.dumps(result, indent=2))
-        print(f"wrote {out}")
+    out = args.out if args.out.is_absolute() else RESULTS_DIR / args.out
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(result, indent=2))
+    print(f"wrote {out}")
     print(json.dumps({"ok": result["ok"], "checks": result["checks"], "latency_ms_median": {
         k: v["median"] for k, v in result["latency_ms"].items()}}), flush=True)
     return 0 if result["ok"] else 1
@@ -336,13 +365,25 @@ def main(argv=None) -> None:
     parser.add_argument("--repeats", type=int, default=1)
     parser.add_argument("--deny-network", action="store_true", help="count and refuse inet connect attempts")
     parser.add_argument("--companions", type=Path)
-    parser.add_argument("--out", type=Path, help="json path; relative paths are under eval/results/")
+    parser.add_argument("--out", type=Path, help="json path; relative paths are under eval/results/ (default l3_<fake|real>.json)")
     args = parser.parse_args(argv)
     if not args.fake and not args.auto:
         parser.error("real mode needs --auto")
+    if args.fake and args.sink == "device":
+        parser.error("--sink device needs real mode")
+    args.out = args.out or Path(f"l3_{'fake' if args.fake else 'real'}.json")
     os.environ["HF_HUB_OFFLINE"] = "1"
     os.environ["TRANSFORMERS_OFFLINE"] = "1"
     attempts = deny_network() if args.deny_network else None
+    total_s = (60 if args.fake else 900) + args.repeats * (60 if args.fake else 6 * REPLY_TIMEOUT_S)
+
+    def expire() -> None:
+        print(f"watchdog: run exceeded {total_s} s, exiting", flush=True)
+        os._exit(3)
+
+    watchdog = threading.Timer(total_s, expire)
+    watchdog.daemon = True
+    watchdog.start()
     code = 1
     try:
         code = _guarded(lambda: asyncio.run(run(args, attempts)))

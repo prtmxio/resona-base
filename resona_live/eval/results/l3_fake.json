@@ -10,7 +10,7 @@
       ],
       "synth_calls": 4,
       "synth_ok": true,
-      "latency_ms": 302.3223979980685,
+      "latency_ms": 302.0885129990347,
       "first_after_switch": false
     },
     {
@@ -23,8 +23,9 @@
       ],
       "synth_calls": 4,
       "synth_ok": true,
-      "latency_ms": 300.5842489983479,
+      "latency_ms": 301.40290100098355,
       "first_after_switch": false,
+      "was_busy": true,
       "queued_not_applied": true,
       "applied_after_reply_end": true
     },
@@ -38,7 +39,7 @@
       ],
       "synth_calls": 4,
       "synth_ok": true,
-      "latency_ms": 301.14327800038154,
+      "latency_ms": 302.4243700019724,
       "first_after_switch": true
     },
     {
@@ -52,8 +53,10 @@
       ],
       "synth_calls": 8,
       "synth_ok": true,
-      "latency_ms": 300.6678670026304,
+      "latency_ms": 301.69284799922025,
       "first_after_switch": false,
+      "barge_precondition_ok": true,
+      "too_short_to_test": false,
       "interrupted": true
     },
     {
@@ -62,7 +65,7 @@
       "companion": 1,
       "switched": true,
       "applied_at_idle": true,
-      "switch_ms": 15.042879000247922
+      "switch_ms": 13.46105999982683
     },
     {
       "repeat": 0,
@@ -74,7 +77,7 @@
       ],
       "synth_calls": 4,
       "synth_ok": true,
-      "latency_ms": 300.7768559982651,
+      "latency_ms": 301.3811050004733,
       "first_after_switch": true
     },
     {
@@ -87,7 +90,7 @@
       ],
       "synth_calls": 4,
       "synth_ok": true,
-      "latency_ms": 300.7444780014339,
+      "latency_ms": 301.3500969973393,
       "first_after_switch": false
     },
     {
@@ -100,8 +103,9 @@
       ],
       "synth_calls": 4,
       "synth_ok": true,
-      "latency_ms": 301.14627500006463,
+      "latency_ms": 301.0017519991379,
       "first_after_switch": false,
+      "was_busy": true,
       "queued_not_applied": true,
       "applied_after_reply_end": true
     },
@@ -115,7 +119,7 @@
       ],
       "synth_calls": 4,
       "synth_ok": true,
-      "latency_ms": 301.4839630013739,
+      "latency_ms": 301.7086820000259,
       "first_after_switch": true
     },
     {
@@ -129,8 +133,10 @@
       ],
       "synth_calls": 8,
       "synth_ok": true,
-      "latency_ms": 300.8723010025278,
+      "latency_ms": 300.76083400126663,
       "first_after_switch": false,
+      "barge_precondition_ok": true,
+      "too_short_to_test": false,
       "interrupted": true
     },
     {
@@ -139,7 +145,7 @@
       "companion": 1,
       "switched": true,
       "applied_at_idle": true,
-      "switch_ms": 11.228731997107388
+      "switch_ms": 20.00018300168449
     },
     {
       "repeat": 1,
@@ -151,7 +157,7 @@
       ],
       "synth_calls": 4,
       "synth_ok": true,
-      "latency_ms": 301.2312410028244,
+      "latency_ms": 300.51314199954504,
       "first_after_switch": true
     }
   ],
@@ -168,34 +174,34 @@
     "barge_in_interrupted": true,
     "no_pipeline_exception": true,
     "quit_within_3s": true,
-    "zero_socket_attempts": true
+    "zero_inet_connect_attempts_python_layer": true
   },
   "ok": true,
   "message_errors": [],
   "pipeline_error": null,
-  "quit_s": 0.00010434499927214347,
-  "socket_attempts": 0,
+  "quit_s": 0.0001241489990206901,
+  "inet_connect_attempts_python_layer": 0,
   "latency_ms": {
     "reply": {
       "n": 6,
-      "median": 300.80838950198086,
+      "median": 301.3764989991614,
       "values": [
-        302.3223979980685,
-        300.5842489983479,
-        300.6678670026304,
-        300.7444780014339,
-        301.14627500006463,
-        300.8723010025278
+        302.0885129990347,
+        301.40290100098355,
+        301.69284799922025,
+        301.3500969973393,
+        301.0017519991379,
+        300.76083400126663
       ]
     },
     "first_after_switch": {
       "n": 4,
-      "median": 301.18725950160297,
+      "median": 301.5448935002496,
       "values": [
-        301.14327800038154,
-        300.7768559982651,
-        301.4839630013739,
-        301.2312410028244
+        302.4243700019724,
+        301.3811050004733,
+        301.7086820000259,
+        300.51314199954504
       ]
     }
   },
