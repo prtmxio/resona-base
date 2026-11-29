@@ -1,0 +1,130 @@
+{
+  "rows": [
+    {
+      "repeat": 0,
+      "step": "reply",
+      "companion": 0,
+      "replied": true,
+      "ended_by": [
+        "cap"
+      ],
+      "synth_calls": 2,
+      "synth_ok": true,
+      "latency_ms": 28414.625572997465,
+      "first_after_switch": false
+    },
+    {
+      "repeat": 0,
+      "step": "switch_mid_reply",
+      "companion": 0,
+      "replied": true,
+      "ended_by": [
+        "cap"
+      ],
+      "synth_calls": 2,
+      "synth_ok": true,
+      "latency_ms": 21112.91822000203,
+      "first_after_switch": false,
+      "was_busy": true,
+      "queued_not_applied": true,
+      "applied_after_reply_end": true
+    },
+    {
+      "repeat": 0,
+      "step": "reply",
+      "companion": 1,
+      "replied": true,
+      "ended_by": [
+        "smart_turn"
+      ],
+      "synth_calls": 2,
+      "synth_ok": true,
+      "latency_ms": 4343.984882001678,
+      "first_after_switch": true
+    },
+    {
+      "repeat": 0,
+      "step": "barge_in",
+      "companion": 1,
+      "replied": true,
+      "ended_by": [
+        "smart_turn",
+        "cap"
+      ],
+      "synth_calls": 3,
+      "synth_ok": true,
+      "latency_ms": 22082.588789999136,
+      "first_after_switch": false,
+      "barge_precondition_ok": true,
+      "too_short_to_test": false,
+      "interrupted": true
+    },
+    {
+      "repeat": 0,
+      "step": "switch_at_idle",
+      "companion": 1,
+      "switched": true,
+      "applied_at_idle": true,
+      "switch_ms": 36.360588997922605
+    },
+    {
+      "repeat": 0,
+      "step": "reply",
+      "companion": 0,
+      "replied": true,
+      "ended_by": [
+        "cap"
+      ],
+      "synth_calls": 2,
+      "synth_ok": true,
+      "latency_ms": 22104.07199099791,
+      "first_after_switch": true
+    }
+  ],
+  "turns_ended_by": {
+    "smart_turn": 2,
+    "cap": 4
+  },
+  "checks": {
+    "replies_ended": true,
+    "synth_matches_active": true,
+    "messages_exact": true,
+    "switch_queued_mid_reply": true,
+    "switches_applied_at_idle": true,
+    "barge_in_interrupted": true,
+    "no_pipeline_exception": true,
+    "quit_within_3s": true,
+    "zero_inet_connect_attempts_python_layer": true
+  },
+  "ok": true,
+  "message_errors": [],
+  "pipeline_error": null,
+  "quit_s": 0.00013373300316743553,
+  "inet_connect_attempts_python_layer": 0,
+  "latency_ms": {
+    "reply": {
+      "n": 3,
+      "median": 22082.588789999136,
+      "values": [
+        28414.625572997465,
+        21112.91822000203,
+        22082.588789999136
+      ]
+    },
+    "first_after_switch": {
+      "n": 2,
+      "median": 13224.028436499793,
+      "values": [
+        4343.984882001678,
+        22104.07199099791
+      ]
+    }
+  },
+  "args": {
+    "fake": false,
+    "auto": true,
+    "sink": "sim",
+    "repeats": 1,
+    "deny_network": true
+  }
+}
