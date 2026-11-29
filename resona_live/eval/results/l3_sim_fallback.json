@@ -1,0 +1,300 @@
+{
+  "rows": [
+    {
+      "repeat": 0,
+      "step": "reply",
+      "companion": 0,
+      "replied": true,
+      "ended_by": [
+        "smart_turn"
+      ],
+      "synth_calls": 2,
+      "synth_ok": true,
+      "latency_ms": 7721.933146000083,
+      "first_after_switch": false
+    },
+    {
+      "repeat": 0,
+      "step": "switch_mid_reply",
+      "companion": 0,
+      "replied": true,
+      "ended_by": [
+        "smart_turn"
+      ],
+      "synth_calls": 2,
+      "synth_ok": true,
+      "latency_ms": 5005.009581997001,
+      "first_after_switch": false,
+      "was_busy": true,
+      "queued_not_applied": true,
+      "applied_after_reply_end": true
+    },
+    {
+      "repeat": 0,
+      "step": "reply",
+      "companion": 1,
+      "replied": true,
+      "ended_by": [
+        "smart_turn"
+      ],
+      "synth_calls": 2,
+      "synth_ok": true,
+      "latency_ms": 3238.945904005959,
+      "first_after_switch": true
+    },
+    {
+      "repeat": 0,
+      "step": "barge_in",
+      "companion": 1,
+      "replied": true,
+      "ended_by": [
+        "smart_turn",
+        "smart_turn"
+      ],
+      "synth_calls": 3,
+      "synth_ok": true,
+      "latency_ms": 4165.722698002355,
+      "first_after_switch": false,
+      "barge_precondition_ok": true,
+      "too_short_to_test": false,
+      "interrupted": true
+    },
+    {
+      "repeat": 0,
+      "step": "switch_at_idle",
+      "companion": 1,
+      "switched": true,
+      "applied_at_idle": true,
+      "switch_ms": 9.030411994899623
+    },
+    {
+      "repeat": 0,
+      "step": "reply",
+      "companion": 0,
+      "replied": true,
+      "ended_by": [
+        "smart_turn"
+      ],
+      "synth_calls": 2,
+      "synth_ok": true,
+      "latency_ms": 4696.749103000911,
+      "first_after_switch": true
+    },
+    {
+      "repeat": 1,
+      "step": "reply",
+      "companion": 0,
+      "replied": true,
+      "ended_by": [
+        "smart_turn"
+      ],
+      "synth_calls": 2,
+      "synth_ok": true,
+      "latency_ms": 6415.932171999884,
+      "first_after_switch": false
+    },
+    {
+      "repeat": 1,
+      "step": "switch_mid_reply",
+      "companion": 0,
+      "replied": true,
+      "ended_by": [
+        "smart_turn"
+      ],
+      "synth_calls": 2,
+      "synth_ok": true,
+      "latency_ms": 3430.720772004861,
+      "first_after_switch": false,
+      "was_busy": true,
+      "queued_not_applied": true,
+      "applied_after_reply_end": true
+    },
+    {
+      "repeat": 1,
+      "step": "reply",
+      "companion": 1,
+      "replied": true,
+      "ended_by": [
+        "smart_turn"
+      ],
+      "synth_calls": 2,
+      "synth_ok": true,
+      "latency_ms": 4964.683211001102,
+      "first_after_switch": true
+    },
+    {
+      "repeat": 1,
+      "step": "barge_in",
+      "companion": 1,
+      "replied": true,
+      "ended_by": [
+        "smart_turn",
+        "smart_turn"
+      ],
+      "synth_calls": 4,
+      "synth_ok": true,
+      "latency_ms": 3931.014955000137,
+      "first_after_switch": false,
+      "barge_precondition_ok": true,
+      "too_short_to_test": false,
+      "interrupted": true
+    },
+    {
+      "repeat": 1,
+      "step": "switch_at_idle",
+      "companion": 1,
+      "switched": true,
+      "applied_at_idle": true,
+      "switch_ms": 48.03295400051866
+    },
+    {
+      "repeat": 1,
+      "step": "reply",
+      "companion": 0,
+      "replied": true,
+      "ended_by": [
+        "smart_turn"
+      ],
+      "synth_calls": 2,
+      "synth_ok": true,
+      "latency_ms": 4987.430605004192,
+      "first_after_switch": true
+    },
+    {
+      "repeat": 2,
+      "step": "reply",
+      "companion": 0,
+      "replied": true,
+      "ended_by": [
+        "smart_turn"
+      ],
+      "synth_calls": 2,
+      "synth_ok": true,
+      "latency_ms": 8155.988105005235,
+      "first_after_switch": false
+    },
+    {
+      "repeat": 2,
+      "step": "switch_mid_reply",
+      "companion": 0,
+      "replied": true,
+      "ended_by": [
+        "smart_turn"
+      ],
+      "synth_calls": 2,
+      "synth_ok": true,
+      "latency_ms": 9374.119009000424,
+      "first_after_switch": false,
+      "was_busy": true,
+      "queued_not_applied": true,
+      "applied_after_reply_end": true
+    },
+    {
+      "repeat": 2,
+      "step": "reply",
+      "companion": 1,
+      "replied": true,
+      "ended_by": [
+        "smart_turn"
+      ],
+      "synth_calls": 2,
+      "synth_ok": true,
+      "latency_ms": 2148.414107003191,
+      "first_after_switch": true
+    },
+    {
+      "repeat": 2,
+      "step": "barge_in",
+      "companion": 1,
+      "replied": true,
+      "ended_by": [
+        "smart_turn",
+        "smart_turn"
+      ],
+      "synth_calls": 4,
+      "synth_ok": true,
+      "latency_ms": 289.6763609969639,
+      "first_after_switch": false,
+      "barge_precondition_ok": true,
+      "too_short_to_test": false,
+      "interrupted": true
+    },
+    {
+      "repeat": 2,
+      "step": "switch_at_idle",
+      "companion": 1,
+      "switched": true,
+      "applied_at_idle": true,
+      "switch_ms": 26.60504300001776
+    },
+    {
+      "repeat": 2,
+      "step": "reply",
+      "companion": 0,
+      "replied": true,
+      "ended_by": [
+        "smart_turn"
+      ],
+      "synth_calls": 2,
+      "synth_ok": true,
+      "latency_ms": 7393.300727002497,
+      "first_after_switch": true
+    }
+  ],
+  "turns_ended_by": {
+    "smart_turn": 18,
+    "cap": 0
+  },
+  "checks": {
+    "replies_ended": true,
+    "synth_matches_active": true,
+    "messages_exact": true,
+    "switch_queued_mid_reply": true,
+    "switches_applied_at_idle": true,
+    "barge_in_interrupted": true,
+    "no_pipeline_exception": true,
+    "quit_within_3s": true,
+    "zero_inet_connect_attempts_python_layer": true
+  },
+  "ok": true,
+  "message_errors": [],
+  "pipeline_error": null,
+  "quit_s": 0.014523156998620834,
+  "inet_connect_attempts_python_layer": 0,
+  "latency_ms": {
+    "reply": {
+      "n": 9,
+      "median": 5005.009581997001,
+      "values": [
+        7721.933146000083,
+        5005.009581997001,
+        4165.722698002355,
+        6415.932171999884,
+        3430.720772004861,
+        3931.014955000137,
+        8155.988105005235,
+        9374.119009000424,
+        289.6763609969639
+      ]
+    },
+    "first_after_switch": {
+      "n": 6,
+      "median": 4830.716157001007,
+      "values": [
+        3238.945904005959,
+        4696.749103000911,
+        4964.683211001102,
+        4987.430605004192,
+        2148.414107003191,
+        7393.300727002497
+      ]
+    }
+  },
+  "args": {
+    "fake": false,
+    "auto": true,
+    "sink": "sim",
+    "repeats": 3,
+    "deny_network": true
+  }
+}

@@ -353,12 +353,16 @@ reply, quit; `eval/results/l3_real_device.json`) and once more with no network i
 - All checks passed in both runs: each reply used the active companion's voice and an exact
   per-companion message list, switches applied only at idle, the barge-in cut a reply, quit took
   0.03 s. Zero INET connect attempts were seen at the Python level (C libraries are not covered).
-- **Latency is bimodal.** When Smart Turn ended the turn (8 of 18 turns), the first audio came
-  about 1.6 to 4.7 s after the last speech frame. In the other 10 the turn only ended at the 20 s
-  cap, giving 20 to 28 s (the median over all replies is about 22 s, which is not a usable
-  number). The same clips fail to end turns as in the L2 re-listen, even with silence fed
-  continuously, so the clip tail was not the cause. Not yet diagnosed; the first reply after a
-  switch is not slower once this is accounted for.
+- **Latency, and a bug found and fixed.** The first run had 10 of 18 turns end only at the 20 s
+  cap (20 to 28 s). Cause: Smart Turn scores two of the four test clips (pure-EN_1, pure-EN_2,
+  about 1.3 to 1.8 s of speech) as unfinished, and its decision cannot change once trailing
+  silence passes 0.8 s, so more silence never helped; the turn had no fallback before the cap.
+  Fix: `Turn` now also ends a turn after 2 s of quiet. Re-run on the silent sink (3 repeats,
+  `l3_sim_fallback.json`): no turn reached the cap, and the first audio came 3.4 to 9.4 s after
+  the last speech frame (median 5.0 s, n=9, one 0.3 s barge-in outlier). That includes the 2 s
+  fallback wait, so replies Smart Turn ends itself are faster (1.6 to 4.7 s in the first run).
+  The fallback assumes the noise floor stays below 10% of the speech peak. Not re-run on the
+  speakers.
 - Not covered: a real human conversation (tested only with recorded clips), spoken confirmation
   of a switch, and personalities were not judged by listening.
 
