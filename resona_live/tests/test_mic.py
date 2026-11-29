@@ -103,26 +103,43 @@ def test_fire_log_onset_before_fire():
     assert onset == 3.0 and onset <= t_fire and interrupt is False
 
 
-def test_listening_ends_when_gate_clears():
+def listen_session(script):
+    pushed = []
+
     async def main():
         gate = asyncio.Event()
-        gate.set()
         src = MicSource(gate)
         src.broadcast = lambda f: None
 
         async def push(frame):
-            pass
+            pushed.append(frame)
 
         src.push = push
         task = asyncio.create_task(src.listen())
-        for _ in range(10):
-            src.frames.put_nowait((LOUD, 0.0))
-        await asyncio.sleep(0.01)
-        assert src.listening
-        gate.clear()
-        src.frames.put_nowait((QUIET, 0.0))
-        await asyncio.sleep(0.01)
+        for step in script:
+            if step is None:
+                gate.clear()
+            elif step is True:
+                gate.set()
+            else:
+                for b in step:
+                    src.frames.put_nowait((b, 0.0))
+            await asyncio.sleep(0.01)
         task.cancel()
-        return src.listening
+        return src
 
-    assert asyncio.run(main()) is False
+    return asyncio.run(main()), pushed
+
+
+def test_listening_ends_when_gate_clears():
+    src, pushed = listen_session([True, [LOUD] * 18])
+    assert src.listening and len(pushed) == 2
+    src, pushed = listen_session([True, [LOUD] * 18, None, [QUIET], [LOUD] * 8])
+    assert not src.listening and len(pushed) == 2
+
+
+def test_floor_fires_again_after_gate_is_recleared():
+    src, pushed = listen_session([[LOUD] * 10, None, [QUIET], [LOUD] * 10])
+    assert [f[2] for f in src.fires] == [True, True] and src.turn == 2
+    assert [p.turn for p in pushed if isinstance(p, AudioIn)] == [1, 2]
+    assert src.gate.is_set()
