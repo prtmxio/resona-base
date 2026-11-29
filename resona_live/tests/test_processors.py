@@ -746,3 +746,49 @@ def test_turn_clears_gate_before_turn_end_is_emitted():
 def test_turn_without_gate_still_emits_turn_end():
     out = feed_turn(Turn(pool(), lambda a, sr: True), [np.full(BLOCK * 5, 0.3, np.float32)])
     assert [type(f) for f in out] == [TurnEnd]
+
+
+class ClearCountingEvent(asyncio.Event):
+    cleared = 0
+
+    def clear(self):
+        self.cleared += 1
+        super().clear()
+
+
+def run_turn_through_chain(text):
+    gate = ClearCountingEvent()
+    gate.set()
+    calls = []
+
+    def gen(messages):
+        calls.append(messages)
+        yield "Fine, thanks for asking today."
+
+    spk = SimSpeaker(gate)
+    pipe = Pipeline(
+        Turn(pool(), lambda a, sr: True, gate=gate),
+        ASR(pool(), lambda a, sr, lang: text),
+        LLM(pool(), gen, chunk=False),
+        TTS(pool(), None, fn=fake_synth),
+        spk,
+    )
+
+    async def feed():
+        await pipe.put(AudioIn(0, np.full(16000, 0.3, np.float32)))
+
+    async def reopened():
+        await wait_for(lambda: gate.cleared and gate.is_set())
+
+    run(pipe, feed, reopened, timeout=3)
+    return calls, spk
+
+
+def test_empty_asr_reopens_gate_without_llm_call():
+    calls, spk = run_turn_through_chain("  ")
+    assert calls == [] and spk._reply_turn is None
+
+
+def test_non_empty_turn_still_replies_and_reopens_gate():
+    calls, spk = run_turn_through_chain("hello")
+    assert calls == [[{"role": "user", "content": "hello"}]] and len(spk.replies) == 1

@@ -51,6 +51,9 @@ class LLM(Processor):
                 self.messages.append({"role": "assistant", "content": " ".join(self.reply[:n])})
 
     async def process(self, frame):
+        if isinstance(frame, Control):
+            yield frame
+            return
         if not isinstance(frame, Transcript):
             return
         loop = asyncio.get_running_loop()
