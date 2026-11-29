@@ -191,3 +191,9 @@ def test_separate_messages_lists():
     a, b = Companion("A", None, "en-us", ""), Companion("B", None, "en-us", "")
     a.messages.append({"role": "user", "content": "hi"})
     assert b.messages == []
+
+
+@pytest.mark.parametrize("name", ["quit", "Exit", "Q", "2", "007"])
+def test_reserved_and_numeric_names_rejected(profiles, tmp_path, name):
+    with pytest.raises(ValueError, match="collides with the quit/number commands"):
+        load_companions(write(tmp_path, entry(name=name)), fake_load, profiles)

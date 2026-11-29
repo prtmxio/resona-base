@@ -1,6 +1,8 @@
 import asyncio
+import os
 import subprocess
 import sys
+import threading
 import time
 from types import SimpleNamespace
 
@@ -8,7 +10,8 @@ import numpy as np
 import pytest
 from test_processors import wait_for
 
-from resona_live.app import App
+import resona_live.app as appmod
+from resona_live.app import App, noise_check, refuse_if_busy, warmup
 from resona_live.companions import Companion
 from resona_live.frames import TTS_SR
 from resona_live.processors.mic import FRAME
@@ -304,3 +307,277 @@ def test_app_does_not_import_resona_base():
     )
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
     assert out.returncode == 0, out.stderr
+
+
+def fake_fns(log=None):
+    def llm(messages):
+        if log is not None:
+            log.append(("llm", messages))
+        yield from ONE
+
+    def tts(text, profile, language):
+        if log is not None:
+            log.append(("tts", language))
+        yield np.zeros(int(TTS_SR * 0.04), dtype=np.float32)
+
+    return {"turn": lambda a, sr: True, "asr": lambda s, sr, lang: "u", "llm": llm, "tts": tts}
+
+
+def test_warmup_covers_every_stage_and_each_language_once():
+    log = []
+    app = App(companions(), fns=fake_fns(log), speaker=SimSpeaker, live_mic=False)
+    asyncio.run(warmup(app))
+    assert [k for k, _ in log] == ["llm", "tts", "tts"]
+    assert log[0][1][:2] == persona(app.active)
+    assert sorted(v for k, v in log if k == "tts") == ["en-us", "hi-romanized"]
+
+
+def test_warmup_failure_is_named():
+    fns = fake_fns()
+    fns["asr"] = lambda *a: 1 / 0
+    app = App(companions(), fns=fns, speaker=SimSpeaker, live_mic=False)
+    with pytest.raises(RuntimeError, match="warmup asr failed: ZeroDivisionError"):
+        asyncio.run(warmup(app))
+
+
+def test_warmup_timeout(monkeypatch):
+    monkeypatch.setattr(appmod, "WARMUP_TIMEOUT_S", 0.05)
+    fns = fake_fns()
+    fns["turn"] = lambda a, sr: time.sleep(0.3)
+    app = App(companions(), fns=fns, speaker=SimSpeaker, live_mic=False)
+    with pytest.raises(RuntimeError, match="warmup turn timed out"):
+        asyncio.run(warmup(app))
+
+
+def test_busy_checks(monkeypatch):
+    monkeypatch.setattr(appmod, "_other_processes", lambda: ["42 python run_l2.py"])
+    with pytest.raises(SystemExit, match="(?s)other resona processes.*run_l2"):
+        refuse_if_busy()
+    monkeypatch.setattr(appmod, "_other_processes", lambda: [])
+    monkeypatch.setattr(appmod, "_gpu_used_mib", lambda: 4321)
+    with pytest.raises(SystemExit, match="4321 MiB"):
+        refuse_if_busy()
+    monkeypatch.setattr(appmod, "_gpu_used_mib", lambda: 300)
+    refuse_if_busy()
+    monkeypatch.setattr(appmod, "_gpu_used_mib", lambda: None)
+    refuse_if_busy()
+
+
+def test_other_processes_finds_a_stranger_but_not_self():
+    p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)  # run_l9"])
+    try:
+        time.sleep(0.3)
+        found = appmod._other_processes()
+    finally:
+        p.kill()
+    assert any(f.startswith(f"{p.pid} ") for f in found)
+    assert not any(f.startswith(f"{os.getpid()} ") for f in found)
+
+
+def test_import_pulls_neither_hub_nor_resona_base():
+    code = (
+        "import sys, resona_live.app\n"
+        "bad = [k for k in sys.modules if k.split('.')[0] in ('resona_base', 'huggingface_hub')]\n"
+        "assert not bad, bad\n"
+    )
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+
+
+def test_main_forces_offline_env_before_anything_else(monkeypatch):
+    monkeypatch.setenv("HF_HUB_OFFLINE", "0")
+    monkeypatch.delenv("TRANSFORMERS_OFFLINE", raising=False)
+    seen, exits = [], []
+    monkeypatch.setattr(appmod, "_run", lambda args: seen.append((os.environ["HF_HUB_OFFLINE"], os.environ["TRANSFORMERS_OFFLINE"], args.companions)) or 0)
+    monkeypatch.setattr(os, "_exit", exits.append)
+    appmod.main(["--companions", "x.toml"])
+    assert seen == [("1", "1", "x.toml")] and exits == [0]
+
+
+def test_guarded_exit_codes(capsys):
+    def raiser(exc):
+        def f():
+            raise exc
+        return f
+
+    assert appmod._guarded(lambda: 0) == 0
+    assert appmod._guarded(raiser(SystemExit("nope"))) == 1
+    assert appmod._guarded(raiser(SystemExit(3))) == 3
+    assert appmod._guarded(raiser(SystemExit())) == 0
+    assert appmod._guarded(raiser(KeyboardInterrupt())) == 130
+    assert appmod._guarded(raiser(RuntimeError("bad"))) == 1
+    err = capsys.readouterr().err
+    assert "nope" in err and "error: RuntimeError: bad" in err and "Traceback" in err
+
+
+def test_run_unwraps_single_exception_group_and_reraises_watcher_error():
+    r = Rig([ONE])
+
+    def boom(messages):
+        raise RuntimeError("llm died")
+        yield
+
+    r.app.llm.fn = boom
+
+    async def main():
+        task = asyncio.create_task(r.app.run())
+        speaking = asyncio.create_task(r.speak())
+        try:
+            await asyncio.wait_for(task, 5)
+        finally:
+            speaking.cancel()
+
+    with pytest.raises(RuntimeError, match="llm died"):
+        asyncio.run(main())
+
+    r = Rig([ONE])
+    r.app.try_switch = lambda: 1 / 0
+    with pytest.raises(ZeroDivisionError):
+        asyncio.run(r.app.run())
+
+
+def test_noise_check(capsys):
+    quiet = np.full(16000, 0.001, dtype=np.float32)
+    loud = quiet.copy()
+    loud[4000:4400] = 0.01
+    noise_check(None, lambda d: quiet)
+    noise_check(None, lambda d: None)
+    assert capsys.readouterr().err == ""
+    noise_check(None, lambda d: loud)
+    assert "warning: room noise" in capsys.readouterr().err
+
+
+class FakeTty:
+    def __init__(self, lines):
+        self.lines = lines
+
+    def __iter__(self):
+        return iter(self.lines)
+
+    def isatty(self):
+        return True
+
+
+@pytest.fixture
+def startup(tmp_path, monkeypatch):
+    profiles = tmp_path / "profiles"
+    profiles.mkdir()
+    for n in ("ann", "bob"):
+        (profiles / f"{n}.pt").write_bytes(b"")
+    toml = tmp_path / "c.toml"
+    toml.write_text(
+        '[[companion]]\nname = "Ann"\nprofile = "ann"\nlanguage = "en-us"\npersonality = "kind"\n'
+        '[[companion]]\nname = "Bob"\nprofile = "bob"\nlanguage = "hi-romanized"\npersonality = "terse"\n'
+    )
+    monkeypatch.setenv("RESONA_PROFILES_DIR", str(profiles))
+    monkeypatch.setattr(appmod, "refuse_if_busy", lambda: None)
+    monkeypatch.setattr(appmod, "select_audio_device", lambda: None)
+    monkeypatch.setattr(appmod, "load_profile", lambda path: SimpleNamespace(ref_language="en-us" if "ann" in str(path) else "hi-romanized"))
+    return SimpleNamespace(companions=str(toml))
+
+
+def run_fake(args, stdin, **kw):
+    return appmod._run(args, fns=fake_fns(), speaker=SimSpeaker, live_mic=False, stdin=stdin, **kw)
+
+
+def test_startup_banner_switch_through_stdin_and_quit(startup, capsys):
+    r, w = os.pipe()
+    stdin = os.fdopen(r)
+    out = os.fdopen(w, "w")
+
+    def type_later():
+        time.sleep(0.5)
+        out.write("2\n")
+        out.flush()
+        time.sleep(0.3)
+        out.write("quit\n")
+        out.flush()
+
+    t = threading.Thread(target=type_later)
+    t.start()
+    t0 = time.perf_counter()
+    assert run_fake(startup, stdin) == 0
+    t.join()
+    out.close()
+    assert time.perf_counter() - t0 < 3
+    text = capsys.readouterr().out
+    assert "ready: 1) Ann  2) Bob" in text
+    assert "type a number or a name to switch, 'quit' to exit" in text
+    assert text.index("ready:") < text.index("-> now talking to Bob (hi-romanized)")
+    assert text.count("warm tts") == 2
+
+
+def test_stdin_lines_reach_command_in_order_on_loop_thread():
+    app = App(companions(), fns=fake_fns(), speaker=SimSpeaker, live_mic=False)
+    seen = []
+    app.command = lambda line: seen.append((line, threading.current_thread()))
+    r, w = os.pipe()
+    stdin = os.fdopen(r)
+
+    async def main():
+        loop = asyncio.get_running_loop()
+        threading.Thread(target=appmod._read_stdin, args=(app, loop, stdin), daemon=True).start()
+        os.write(w, b"1\nbob\nxyz\n")
+        os.close(w)
+        await asyncio.wait_for(wait_for(lambda: len(seen) == 3), 3)
+        await asyncio.sleep(0.1)
+        assert not app.stop.is_set()
+        return threading.current_thread()
+
+    loop_thread = asyncio.run(main())
+    assert [s for s, _ in seen] == ["1\n", "bob\n", "xyz\n"]
+    assert all(t is loop_thread for _, t in seen)
+
+
+def test_stdin_eof_on_non_tty_keeps_running_and_on_tty_quits():
+    for stdin, quits in ((open(os.devnull), False), (FakeTty(["x\n"]), True)):
+        app = App(companions(), fns=fake_fns(), speaker=SimSpeaker, live_mic=False)
+
+        async def main():
+            loop = asyncio.get_running_loop()
+            threading.Thread(target=appmod._read_stdin, args=(app, loop, stdin), daemon=True).start()
+            await asyncio.sleep(0.3)
+            return app.stop.is_set()
+
+        assert asyncio.run(main()) is quits
+
+
+def test_status_lines_print_and_non_tty_eof_keeps_running(capsys):
+    r = Rig([ONE])
+
+    async def main():
+        session = asyncio.create_task(appmod._session(r.app, open(os.devnull), False))
+        await asyncio.wait_for(wait_for(lambda: "push" in vars(r.app.llm)), 5)
+        await r.speak()
+        await r.idle()
+        await asyncio.sleep(0.2)
+        assert not session.done() and not r.app.stop.is_set()
+        r.app.stop.set()
+        await asyncio.wait_for(session, 3)
+
+    asyncio.run(main())
+    text = capsys.readouterr().out
+    assert "Ann: Okay then, that is the answer." in text
+    assert "ready: 1) Ann  2) Bob" in text and "you: u1" in text
+
+
+def test_missing_companions_file_points_to_example(startup):
+    startup.companions = "/nonexistent/companions.toml"
+    with pytest.raises(SystemExit, match="companions.example.toml"):
+        run_fake(startup, open(os.devnull))
+
+
+def test_busy_gpu_is_a_clear_exit(startup, monkeypatch):
+    monkeypatch.setattr(appmod, "refuse_if_busy", refuse_if_busy)
+    monkeypatch.setattr(appmod, "_other_processes", lambda: [])
+    monkeypatch.setattr(appmod, "_gpu_used_mib", lambda: 5000)
+    with pytest.raises(SystemExit, match="5000 MiB"):
+        run_fake(startup, open(os.devnull))
+
+
+def test_bad_companions_file_is_a_clear_exit(startup, tmp_path):
+    bad = tmp_path / "bad.toml"
+    bad.write_text("")
+    startup.companions = str(bad)
+    with pytest.raises(SystemExit, match="no \\[\\[companion\\]\\] entries"):
+        run_fake(startup, open(os.devnull))

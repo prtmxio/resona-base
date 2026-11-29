@@ -9,6 +9,7 @@ HISTORY_CHARS = 6000
 MAX_PERSONALITY_CHARS = 800
 MAX_NAME_CHARS = 40
 LANGUAGES = ("en-us", "hi-romanized")
+RESERVED_NAMES = ("quit", "exit", "q")
 
 
 def cap(history: list[dict], limit: int = HISTORY_CHARS) -> list[dict]:
@@ -58,6 +59,8 @@ def load_companions(path, load_profile, profiles_dir=None) -> list[Companion]:
             raise ValueError(f"{path}: companion #{i}: name must be a non-empty string")
         if len(name) > MAX_NAME_CHARS:
             raise ValueError(f"companion #{i}: name is {len(name)} chars, max {MAX_NAME_CHARS}")
+        if name.lower() in RESERVED_NAMES or name.isdigit():
+            raise ValueError(f"{path}: companion name {name!r} collides with the quit/number commands")
         if name.lower() in seen:
             raise ValueError(f"{path}: duplicate companion name {name!r}")
         seen.add(name.lower())
