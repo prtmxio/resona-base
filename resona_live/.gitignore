@@ -13,3 +13,4 @@ models/
 profiles/
 data/
 runs/
+companions.toml

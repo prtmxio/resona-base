@@ -1,0 +1,87 @@
+import os
+import sys
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+HISTORY_CHARS = 6000
+MAX_PERSONALITY_CHARS = 800
+MAX_NAME_CHARS = 40
+LANGUAGES = ("en-us", "hi-romanized")
+
+
+def cap(history: list[dict], limit: int = HISTORY_CHARS) -> list[dict]:
+    view = list(history)
+    # a 2-message history stays over the limit (only a lone message is truncated); unreachable at call time
+    while len(view) > 2 and sum(len(m["content"]) for m in view) > limit:
+        view = view[2:]
+    if len(view) == 1 and len(view[0]["content"]) > limit:
+        view = [{**view[0], "content": view[0]["content"][-limit:]}]
+    return view
+
+
+@dataclass
+class Companion:
+    name: str
+    profile: Any
+    language: str
+    personality: str
+    messages: list[dict] = field(default_factory=list)
+
+    def prompt(self, history: list[dict]) -> list[dict]:
+        persona = [
+            {"role": "user", "content": f"In this conversation you are {self.name}. {self.personality}".strip()},
+            {"role": "assistant", "content": "Okay."},
+        ]
+        return [*persona, *cap(history)]
+
+
+def load_companions(path, load_profile, profiles_dir=None) -> list[Companion]:
+    root = profiles_dir or os.environ.get("RESONA_PROFILES_DIR")
+    if not root:
+        raise ValueError("profiles dir not set: pass profiles_dir or set RESONA_PROFILES_DIR")
+    root = Path(root)
+    try:
+        with open(path, "rb") as f:
+            entries = tomllib.load(f).get("companion", [])
+    except FileNotFoundError:
+        raise ValueError(f"{path}: companions file not found") from None
+    except tomllib.TOMLDecodeError as e:
+        raise ValueError(f"{path}: {e}") from None
+    if not entries:
+        raise ValueError(f"{path}: no [[companion]] entries")
+    companions, seen = [], set()
+    for i, entry in enumerate(entries, 1):
+        name = entry.get("name")
+        if not isinstance(name, str) or not name:
+            raise ValueError(f"{path}: companion #{i}: name must be a non-empty string")
+        if len(name) > MAX_NAME_CHARS:
+            raise ValueError(f"companion #{i}: name is {len(name)} chars, max {MAX_NAME_CHARS}")
+        if name.lower() in seen:
+            raise ValueError(f"{path}: duplicate companion name {name!r}")
+        seen.add(name.lower())
+        language = entry.get("language")
+        if language not in LANGUAGES:
+            raise ValueError(f"{name}: language {language!r} not in {LANGUAGES}")
+        personality = entry.get("personality", "")
+        if not isinstance(personality, str):
+            raise ValueError(f"companion #{i} ({name}): personality must be a string")
+        if len(personality) > MAX_PERSONALITY_CHARS:
+            raise ValueError(f"{name}: personality is {len(personality)} chars, max {MAX_PERSONALITY_CHARS}")
+        profile_name = entry.get("profile")
+        if not isinstance(profile_name, str) or not profile_name:
+            raise ValueError(f"companion #{i} ({name}): missing profile key")
+        profile_file = root / f"{profile_name}.pt"
+        if not profile_file.is_file():
+            have = sorted(p.stem for p in root.glob("*.pt"))
+            raise ValueError(f"{name}: profile {profile_name!r} not found in {root}; available: {have}")
+        try:
+            profile = load_profile(profile_file)
+        except Exception as e:
+            raise ValueError(f"{name}: could not load profile {profile_file.name}: {type(e).__name__}") from e
+        ref = getattr(profile, "ref_language", None)
+        if ref != language:
+            print(f"warning: {name}: language {language!r} != profile ref_language {ref!r}", file=sys.stderr)
+        companions.append(Companion(name, profile, language, personality))
+    return companions

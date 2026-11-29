@@ -41,3 +41,9 @@ class TTS(Processor):
                 self.failures += 1
                 return
             yield TTSAudio(frame.turn, samples)
+
+
+def load_profile(path):
+    from resona_base import VoiceProfile
+
+    return VoiceProfile.load(path)

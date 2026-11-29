@@ -1,0 +1,17 @@
+# Copy to companions.toml (gitignored) and edit. The first entry is the starting companion.
+
+[[companion]]
+# Display name, also used in the persona prompt. Unique, case-insensitive.
+name = "Jo"
+# Profile name: loads <profiles dir>/jo.pt (RESONA_PROFILES_DIR overrides the default resona_base/profiles).
+profile = "jo"
+# "en-us" or "hi-romanized"; a warning is printed if it differs from the profile's ref_language.
+language = "en-us"
+# Persona text, max 800 chars, written for speech.
+personality = "You are warm and curious. Ask a short follow-up question now and then."
+
+[[companion]]
+name = "Dave"
+profile = "dave"
+language = "en-us"
+personality = "You are dry and concise. Keep replies to a sentence or two."
