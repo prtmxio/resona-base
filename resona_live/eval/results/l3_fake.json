@@ -1,0 +1,209 @@
+{
+  "rows": [
+    {
+      "repeat": 0,
+      "step": "reply",
+      "companion": 0,
+      "replied": true,
+      "ended_by": [
+        "smart_turn"
+      ],
+      "synth_calls": 4,
+      "synth_ok": true,
+      "latency_ms": 302.3223979980685,
+      "first_after_switch": false
+    },
+    {
+      "repeat": 0,
+      "step": "switch_mid_reply",
+      "companion": 0,
+      "replied": true,
+      "ended_by": [
+        "smart_turn"
+      ],
+      "synth_calls": 4,
+      "synth_ok": true,
+      "latency_ms": 300.5842489983479,
+      "first_after_switch": false,
+      "queued_not_applied": true,
+      "applied_after_reply_end": true
+    },
+    {
+      "repeat": 0,
+      "step": "reply",
+      "companion": 1,
+      "replied": true,
+      "ended_by": [
+        "smart_turn"
+      ],
+      "synth_calls": 4,
+      "synth_ok": true,
+      "latency_ms": 301.14327800038154,
+      "first_after_switch": true
+    },
+    {
+      "repeat": 0,
+      "step": "barge_in",
+      "companion": 1,
+      "replied": true,
+      "ended_by": [
+        "smart_turn",
+        "smart_turn"
+      ],
+      "synth_calls": 8,
+      "synth_ok": true,
+      "latency_ms": 300.6678670026304,
+      "first_after_switch": false,
+      "interrupted": true
+    },
+    {
+      "repeat": 0,
+      "step": "switch_at_idle",
+      "companion": 1,
+      "switched": true,
+      "applied_at_idle": true,
+      "switch_ms": 15.042879000247922
+    },
+    {
+      "repeat": 0,
+      "step": "reply",
+      "companion": 0,
+      "replied": true,
+      "ended_by": [
+        "smart_turn"
+      ],
+      "synth_calls": 4,
+      "synth_ok": true,
+      "latency_ms": 300.7768559982651,
+      "first_after_switch": true
+    },
+    {
+      "repeat": 1,
+      "step": "reply",
+      "companion": 0,
+      "replied": true,
+      "ended_by": [
+        "smart_turn"
+      ],
+      "synth_calls": 4,
+      "synth_ok": true,
+      "latency_ms": 300.7444780014339,
+      "first_after_switch": false
+    },
+    {
+      "repeat": 1,
+      "step": "switch_mid_reply",
+      "companion": 0,
+      "replied": true,
+      "ended_by": [
+        "smart_turn"
+      ],
+      "synth_calls": 4,
+      "synth_ok": true,
+      "latency_ms": 301.14627500006463,
+      "first_after_switch": false,
+      "queued_not_applied": true,
+      "applied_after_reply_end": true
+    },
+    {
+      "repeat": 1,
+      "step": "reply",
+      "companion": 1,
+      "replied": true,
+      "ended_by": [
+        "smart_turn"
+      ],
+      "synth_calls": 4,
+      "synth_ok": true,
+      "latency_ms": 301.4839630013739,
+      "first_after_switch": true
+    },
+    {
+      "repeat": 1,
+      "step": "barge_in",
+      "companion": 1,
+      "replied": true,
+      "ended_by": [
+        "smart_turn",
+        "smart_turn"
+      ],
+      "synth_calls": 8,
+      "synth_ok": true,
+      "latency_ms": 300.8723010025278,
+      "first_after_switch": false,
+      "interrupted": true
+    },
+    {
+      "repeat": 1,
+      "step": "switch_at_idle",
+      "companion": 1,
+      "switched": true,
+      "applied_at_idle": true,
+      "switch_ms": 11.228731997107388
+    },
+    {
+      "repeat": 1,
+      "step": "reply",
+      "companion": 0,
+      "replied": true,
+      "ended_by": [
+        "smart_turn"
+      ],
+      "synth_calls": 4,
+      "synth_ok": true,
+      "latency_ms": 301.2312410028244,
+      "first_after_switch": true
+    }
+  ],
+  "turns_ended_by": {
+    "smart_turn": 12,
+    "cap": 0
+  },
+  "checks": {
+    "replies_ended": true,
+    "synth_matches_active": true,
+    "messages_exact": true,
+    "switch_queued_mid_reply": true,
+    "switches_applied_at_idle": true,
+    "barge_in_interrupted": true,
+    "no_pipeline_exception": true,
+    "quit_within_3s": true,
+    "zero_socket_attempts": true
+  },
+  "ok": true,
+  "message_errors": [],
+  "pipeline_error": null,
+  "quit_s": 0.00010434499927214347,
+  "socket_attempts": 0,
+  "latency_ms": {
+    "reply": {
+      "n": 6,
+      "median": 300.80838950198086,
+      "values": [
+        302.3223979980685,
+        300.5842489983479,
+        300.6678670026304,
+        300.7444780014339,
+        301.14627500006463,
+        300.8723010025278
+      ]
+    },
+    "first_after_switch": {
+      "n": 4,
+      "median": 301.18725950160297,
+      "values": [
+        301.14327800038154,
+        300.7768559982651,
+        301.4839630013739,
+        301.2312410028244
+      ]
+    }
+  },
+  "args": {
+    "fake": true,
+    "auto": true,
+    "sink": "sim",
+    "repeats": 2,
+    "deny_network": true
+  }
+}
