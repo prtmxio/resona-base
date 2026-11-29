@@ -56,6 +56,15 @@ def fake_generate(messages):
     yield "Short one here."
 
 
+def empty_generate(messages):
+    return
+    yield
+
+
+def ended(sink):
+    return any(isinstance(f, Control) and f.name == "reply_end" for f in sink.got)
+
+
 def fake_synth(text, profile, language):
     if "bad" in text:
         raise ValueError("no usable draw")
@@ -84,8 +93,9 @@ def test_sentence_mode():
     async def feed():
         await pipe.put(Transcript(0, "hi"))
 
-    run(pipe, feed, lambda: wait_for(lambda: len(sink.got) == 3))
-    assert [f.text for f in sink.got[:2]] == [SENTENCE, "Short one here."]
+    run(pipe, feed, lambda: wait_for(lambda: ended(sink)))
+    assert [f.text for f in sink.got if isinstance(f, LLMText)] == [SENTENCE, "Short one here."]
+    assert [f.value for f in sink.got if isinstance(f, Control) and f.name == "sentence_end"] == [(0, 1), (0, 2)]
 
 
 def test_empty_asr_ends_in_reply_end():
@@ -112,8 +122,8 @@ def test_full_chain_order_and_tts_value_error():
     async def feed():
         await pipe.put(TurnEnd(0, np.zeros(16000, dtype=np.float32)))
 
-    run(pipe, feed, lambda: wait_for(lambda: sink.got and isinstance(sink.got[-1], Control)))
-    kinds = [type(f) for f in sink.got]
+    run(pipe, feed, lambda: wait_for(lambda: ended(sink)))
+    kinds = [type(f) for f in sink.got if not (isinstance(f, Control) and f.name == "sentence_end")]
     assert kinds == [TTSAudio, TTSAudio, Control]
     assert sink.got[0].samples.dtype == np.float32
     assert tts.failures == 1
@@ -148,7 +158,7 @@ def test_one_thread_per_pool():
         for t in range(3):
             await pipe.put(TurnEnd(t, np.zeros(16000, dtype=np.float32)))
 
-    run(pipe, feed, lambda: wait_for(lambda: sum(isinstance(f, Control) for f in sink.got) == 3))
+    run(pipe, feed, lambda: wait_for(lambda: sum(isinstance(f, Control) and f.name == "reply_end" for f in sink.got) == 3))
     assert all(len(v) == 1 for v in idents.values())
     pool_idents = set().union(*idents.values())
     assert len(pool_idents) == 3
@@ -212,11 +222,11 @@ def test_stale_turn_closes_generator():
     run(pipe, feed, lambda: wait_for(lambda: closed_on))
     assert len(produced) < total
     assert len(closed_on) == 1 and closed_on[0] != main_ident[0]
-    assert not any(isinstance(f, Control) for f in sink.got)
+    assert not any(isinstance(f, Control) and f.name == "reply_end" for f in sink.got)
 
 
 def test_empty_reply_not_added_to_history():
-    llm, sink = LLM(pool(), lambda messages: iter(()), chunk=False), Sink()
+    llm, sink = LLM(pool(), empty_generate, chunk=False), Sink()
     pipe = Pipeline(llm, sink)
 
     async def feed():
@@ -224,6 +234,100 @@ def test_empty_reply_not_added_to_history():
 
     run(pipe, feed, lambda: wait_for(lambda: sink.got))
     assert llm.messages == [{"role": "user", "content": "hi"}]
+
+
+def three(messages):
+    yield "first sentence is here."
+    yield "second sentence is here."
+    yield "third sentence is here."
+
+
+def replied(gen=three):
+    llm = LLM(pool(), gen, chunk=False)
+    asyncio.run(collect(llm, Transcript(0, "hi")))
+    return llm
+
+
+def test_trim_full_reply_keeps_all_sentences():
+    llm = replied()
+    before = list(llm.messages)
+    llm.on_system(Control(1, "heard", (0, 3)))
+    assert llm.messages == before and len(before) == 2
+
+
+def test_trim_to_zero_removes_assistant_message():
+    llm = replied()
+    llm.on_system(Control(1, "heard", (0, 0)))
+    assert llm.messages == [{"role": "user", "content": "hi"}]
+
+
+def test_trim_to_one_of_three_keeps_first_sentence():
+    llm = replied()
+    llm.on_system(Control(1, "heard", (0, 1)))
+    assert llm.messages[-1] == {"role": "assistant", "content": "first sentence is here."}
+    assert len(llm.messages) == 2
+
+
+def test_trim_is_idempotent():
+    llm = replied()
+    llm.on_system(Control(1, "heard", (0, 2)))
+    once = list(llm.messages)
+    llm.on_system(Control(1, "heard", (0, 2)))
+    assert llm.messages == once
+
+
+def test_heard_for_unrelated_turn_is_ignored():
+    llm = replied()
+    before = list(llm.messages)
+    llm.on_system(Control(1, "heard", (5, 1)))
+    assert llm.messages == before
+
+
+def test_consecutive_user_transcripts_merge():
+    llm = LLM(pool(), empty_generate, chunk=False)
+    asyncio.run(collect(llm, Transcript(0, "hello")))
+    asyncio.run(collect(llm, Transcript(1, "there")))
+    assert llm.messages == [{"role": "user", "content": "hello there"}]
+
+
+def test_interrupt_mid_generation_closes_generator_and_skips_history():
+    release = threading.Event()
+    closed = []
+
+    def gen(messages):
+        try:
+            yield "first sentence is here."
+            release.wait(5)
+            yield "second sentence is here."
+        finally:
+            closed.append(True)
+
+    llm, sink = LLM(pool(), gen, chunk=False), Sink()
+    pipe = Pipeline(llm, sink)
+
+    async def feed():
+        await pipe.put(Transcript(0, "hi"))
+        await wait_for(lambda: any(isinstance(f, Control) for f in sink.got))
+        pipe.broadcast(Interrupt(1))
+        release.set()
+
+    run(pipe, feed, lambda: wait_for(lambda: closed))
+    assert llm.messages == [{"role": "user", "content": "hi"}]
+    assert not ended(sink)
+
+
+def test_no_adjacent_same_role_after_interrupt_then_transcript():
+    llm = replied()
+    llm.on_system(Interrupt(1))
+    llm.on_system(Control(1, "heard", (0, 1)))
+    asyncio.run(collect(llm, Transcript(1, "wait")))
+    roles = [m["role"] for m in llm.messages]
+    assert roles == ["user", "assistant", "user", "assistant"]
+    assert llm.messages[2]["content"] == "wait"
+    llm.on_system(Interrupt(2))
+    llm.on_system(Control(2, "heard", (1, 0)))
+    asyncio.run(collect(llm, Transcript(2, "again")))
+    assert llm.messages[2]["content"] == "wait again"
 
 
 def test_tts_concatenates_all_arrays():

@@ -29,23 +29,42 @@ class LLM(Processor):
         self.target_chars = target_chars
         self.min_words = min_words
         self.messages: list[dict] = []
+        self.reply_turn: int | None = None
+        self.reply: list[str] = []
+
+    def on_system(self, frame) -> None:
+        super().on_system(frame)
+        if isinstance(frame, Control) and frame.name == "heard":
+            turn, n = frame.value
+            if turn != self.reply_turn:
+                return
+            if self.messages and self.messages[-1]["role"] == "assistant":
+                self.messages.pop()
+            if n > 0:
+                self.messages.append({"role": "assistant", "content": " ".join(self.reply[:n])})
 
     async def process(self, frame):
         if not isinstance(frame, Transcript):
             return
         loop = asyncio.get_running_loop()
-        self.messages.append({"role": "user", "content": frame.text})
-        gen = self.fn(self.messages)
-        reply = []
-        while (s := await loop.run_in_executor(self.pool, next, gen, None)) is not None:
-            if self.turn > frame.turn:
-                await loop.run_in_executor(self.pool, gen.close)
-                return
-            reply.append(s)
+        if self.messages and self.messages[-1]["role"] == "user":
+            self.messages[-1] = {"role": "user", "content": f"{self.messages[-1]['content']} {frame.text}"}
+        else:
+            self.messages.append({"role": "user", "content": frame.text})
+        self.reply_turn, self.reply = frame.turn, []
+        gen = self.fn(list(self.messages))
+        while self.turn <= frame.turn:
+            s = await loop.run_in_executor(self.pool, next, gen, None)
+            if s is None or self.turn > frame.turn:
+                break
+            self.reply.append(s)
             pieces = chunker.chunk(s, self.target_chars, self.min_words) if self.chunk else [s]
             for piece in pieces:
                 yield LLMText(frame.turn, piece)
-        if reply:
-            self.messages.append({"role": "assistant", "content": " ".join(reply)})
+            yield Control(frame.turn, "sentence_end", (frame.turn, len(self.reply)))
+        await loop.run_in_executor(self.pool, gen.close)
+        if self.turn > frame.turn:
+            return
+        if self.reply:
+            self.messages.append({"role": "assistant", "content": " ".join(self.reply)})
         yield Control(frame.turn, "reply_end")
-
