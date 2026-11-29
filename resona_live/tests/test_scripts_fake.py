@@ -190,3 +190,18 @@ def test_run_l2_fake_all_clean(tmp_path):
     data = run_fake("run_l2.py", tmp_path, "--trials", "6")
     assert data["summary"]["clean"] == data["summary"]["n"] == 6 and not data["summary"]["failures"]
     assert all("transcript" not in t for t in data["trials"])
+
+
+def test_longest_run_rule(monkeypatch):
+    monkeypatch.syspath_prepend(str(SCRIPTS))
+    run_l2 = load_script("run_l2")
+
+    def levels(*parts):
+        return [0.05 if loud else 0.0 for loud, n in parts for _ in range(n)]
+
+    assert run_l2.longest_run(levels((1, 12))) == 12 >= run_l2.MIN_FRAMES
+    assert run_l2.longest_run(levels((1, 9))) == 9 < run_l2.MIN_FRAMES
+    assert run_l2.longest_run(levels((1, 5), (0, 2), (1, 5))) >= run_l2.MIN_FRAMES
+    assert run_l2.longest_run(levels((1, 5), (0, 3), (1, 5))) < run_l2.MIN_FRAMES
+    assert run_l2.longest_run(levels((1, 12)), 0.04) >= run_l2.MIN_FRAMES
+    assert run_l2.longest_run(levels((1, 12)), 0.06) == 0

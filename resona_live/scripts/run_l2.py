@@ -19,7 +19,7 @@ from resona_live.frames import MIC_SR, TTS_SR, Control, Transcript, TTSAudio, Tu
 from resona_live.pipeline import Pipeline
 from resona_live.processors.asr import ASR
 from resona_live.processors.llm import LLM
-from resona_live.processors.mic import FRAME, MIN_FRAMES, PREROLL, SPEECH_RMS, MicSource
+from resona_live.processors.mic import FRAME, HANG, MIN_FRAMES, PREROLL, SPEECH_RMS, MicSource
 from resona_live.processors.speaker import SimSpeaker, Speaker
 from resona_live.processors.tts import TTS
 from resona_live.processors.turn import Turn, rms
@@ -374,6 +374,22 @@ async def false_trigger(rig: Rig, args) -> dict:
             "input_overflows": mic.overflows, "pass": ok}
 
 
+ALT_THRESHOLDS = (0.015, 0.02, 0.025, 0.03, 0.04)
+
+
+def longest_run(levels, threshold: float = SPEECH_RMS) -> int:
+    voiced = gap = best = 0
+    for level in levels:
+        if level >= threshold:
+            voiced, gap = voiced + 1, 0
+        else:
+            gap += 1
+            if gap > HANG:
+                voiced = 0
+        best = max(best, voiced)
+    return best
+
+
 async def calibrate() -> dict:
     import sounddevice as sd
 
@@ -418,6 +434,15 @@ async def calibrate() -> dict:
         s = stats[name]
         print(f"{name}: rms median {med:.5f} p90 {p90:.5f} p95 {p95:.5f} max {peak:.5f}, "
               f"{100 * s['frac_above_speech_rms']:.0f}% of frames >= SPEECH_RMS {SPEECH_RMS}")
+        per_s = MIC_SR // FRAME
+        profile = [float(w[i:i + per_s].max()) for i in range(0, len(w), per_s)]
+        s["longest_run"] = longest_run(w)
+        s["would_fire"] = s["longest_run"] >= MIN_FRAMES
+        s["max_rms_per_s"] = profile
+        s["would_fire_at"] = {str(th): longest_run(w, th) >= MIN_FRAMES for th in ALT_THRESHOLDS}
+        print(f"{name}: longest_run {s['longest_run']} frames (need {MIN_FRAMES}), would_fire: {'yes' if s['would_fire'] else 'no'}")
+        print(f"{name}: max rms per second: " + " ".join(f"{x:.4f}" for x in profile))
+        print(f"{name}: " + " ".join(f"would_fire@{th}: {'yes' if v else 'no'}" for th, v in s["would_fire_at"].items()))
     for name in ("silence", "leakage"):
         print(f"{name} margin vs SPEECH_RMS: {stats[name]['margin_db']:.1f} dB (need >= {MARGIN_DB})")
     print(f"speech p90 vs SPEECH_RMS: {20 * math.log10(stats['speech']['p90'] / SPEECH_RMS):+.1f} dB")
