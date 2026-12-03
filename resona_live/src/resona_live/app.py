@@ -1,5 +1,7 @@
 import argparse
 import asyncio
+import dataclasses
+import math
 import os
 import subprocess
 import sys
@@ -12,12 +14,12 @@ from pathlib import Path
 import numpy as np
 
 from resona_live.audio import select_audio_device
-from resona_live.companions import load_companions
+from resona_live.companions import AudioConfig, load_audio, load_companions
 from resona_live.frames import MIC_SR, LLMText, Transcript
 from resona_live.pipeline import Pipeline
 from resona_live.processors.asr import ASR
 from resona_live.processors.llm import LLM
-from resona_live.processors.mic import FRAME, SPEECH_RMS, MicSource
+from resona_live.processors.mic import FRAME, MIN_FRAMES, SPEECH_RMS, MicSource
 from resona_live.processors.speaker import Speaker
 from resona_live.processors.tts import TTS, load_profile
 from resona_live.processors.turn import Turn, rms
@@ -32,14 +34,21 @@ NOISE_MARGIN_DB = 10
 
 
 class App:
-    def __init__(self, companions, fns=None, device=None, speaker=None, live_mic=True):
+    def __init__(self, companions, fns=None, device=None, speaker=None, live_mic=True, audio=None):
         fns = fns or {}
+        self.audio = audio = audio or AudioConfig()
         self.companions, self.active, self.pending = companions, companions[0], None
         self.stop = asyncio.Event()
         self.gate = asyncio.Event()
         self.gate.set()
         pools = {k: ThreadPoolExecutor(max_workers=1) for k in ("turn", "asr", "llm", "tts")}
-        self.mic = MicSource(self.gate, device=device)
+        self.spk = (speaker or (lambda g: Speaker(g, device=device)))(self.gate)
+        self.spk.level.tail_s = audio.echo_tail_ms / 1000
+        min_frames = math.ceil(audio.speaking_min_ms * MIC_SR / 1000 / FRAME)
+        self.mic = MicSource(
+            self.gate, device=device, level=self.spk.level, echo_k=audio.echo_k, half_duplex=audio.half_duplex,
+            smooth=audio.smooth, speaking_min_frames=max(MIN_FRAMES, min_frames), ref_window_s=audio.ref_window_ms / 1000,
+        )
         self.turn = Turn(pools["turn"], fns.get("turn"), gate=self.gate)
         self.asr = ASR(pools["asr"], fns.get("asr"))
         self.llm = LLM(pools["llm"], fns.get("llm"))
@@ -48,7 +57,6 @@ class App:
         self.llm.fn = lambda messages: base(self.active.prompt(messages))
         self.llm.messages = self.active.messages
         self.tts = TTS(pools["tts"], self.active.profile, self.active.language, fn=fns.get("tts"))
-        self.spk = (speaker or (lambda g: Speaker(g, device=device)))(self.gate)
         self.pipe = Pipeline(self.mic, self.turn, self.asr, self.llm, self.tts, self.spk)
         self.mic.broadcast = self.spk.report = self.pipe.broadcast
         if not live_mic:
@@ -230,6 +238,12 @@ def _read_stdin(app: App, loop: asyncio.AbstractEventLoop, stdin) -> None:
         pass
 
 
+def echo_line(audio: AudioConfig) -> str:
+    if audio.echo_k is None:
+        return "echo k=not calibrated (tail guard only; run calibrate)"
+    return f"echo k={audio.echo_k}"
+
+
 async def _session(app: App, stdin, live_mic: bool) -> None:
     loop = asyncio.get_running_loop()
     await warmup(app)
@@ -243,6 +257,7 @@ async def _session(app: App, stdin, live_mic: bool) -> None:
                 raise RuntimeError(f"audio streams did not open within {READY_TIMEOUT_S} s")
             await asyncio.sleep(0.05)
         if not task.done():
+            print(echo_line(app.audio), flush=True)
             names = "  ".join(f"{i}) {c.name}" for i, c in enumerate(app.companions, 1))
             print(f"ready: {names}", flush=True)
             print("type a number or a name to switch, 'quit' to exit", flush=True)
@@ -263,10 +278,18 @@ def _run(args, fns=None, speaker=None, live_mic=True, stdin=None) -> int:
         companions = load_companions(path, load_profile, profiles_dir=profiles_dir)
     except ValueError as e:
         sys.exit(str(e))
+    try:
+        audio = load_audio(path)
+    except ValueError as e:
+        sys.exit(str(e))
+    if args.echo_k is not None:
+        audio = dataclasses.replace(audio, echo_k=args.echo_k)
+    if args.half_duplex:
+        audio = dataclasses.replace(audio, half_duplex=True)
     device = select_audio_device()
     if live_mic:
         noise_check(device)
-    app = App(companions, fns=fns, device=device, speaker=speaker, live_mic=live_mic)
+    app = App(companions, fns=fns, device=device, speaker=speaker, live_mic=live_mic, audio=audio)
     asyncio.run(_session(app, stdin or sys.stdin, live_mic))
     return 0
 
@@ -287,11 +310,20 @@ def _guarded(fn) -> int:
         return 1
 
 
+def _positive(text: str) -> float:
+    value = float(text)
+    if not 0 < value <= 100:
+        raise argparse.ArgumentTypeError("must be in (0, 100]")
+    return value
+
+
 def main(argv=None) -> None:
     os.environ["HF_HUB_OFFLINE"] = "1"
     os.environ["TRANSFORMERS_OFFLINE"] = "1"
     parser = argparse.ArgumentParser(prog="resona_live.app")
     parser.add_argument("--companions", default=DEFAULT_COMPANIONS)
+    parser.add_argument("--echo-k", type=_positive, help="echo threshold multiplier; overrides [audio] echo_k")
+    parser.add_argument("--half-duplex", action="store_true", help="ignore the mic while the reply plays (no barge-in)")
     args = parser.parse_args(argv)
     code = 1
     try:

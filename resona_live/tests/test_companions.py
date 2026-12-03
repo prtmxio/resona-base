@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from resona_live.companions import Companion, cap, load_companions
+from resona_live.companions import AudioConfig, Companion, cap, load_audio, load_companions
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "companions.example.toml"
 
@@ -197,3 +197,33 @@ def test_separate_messages_lists():
 def test_reserved_and_numeric_names_rejected(profiles, tmp_path, name):
     with pytest.raises(ValueError, match="collides with the quit/number commands"):
         load_companions(write(tmp_path, entry(name=name)), fake_load, profiles)
+
+
+def test_audio_table_defaults_and_values(tmp_path):
+    assert load_audio(write(tmp_path, entry())) == AudioConfig()
+    body = ("[audio]\necho_k = 1.5\necho_tail_ms = 200\nref_window_ms = 100\nspeaking_min_ms = 500\n"
+            "smooth = true\nhalf_duplex = true\n" + entry())
+    assert load_audio(write(tmp_path, body)) == AudioConfig(1.5, 200, 100, 500, True, True)
+    assert load_audio(write(tmp_path, "[audio]\nspeaking_min_ms = 0\n" + entry())).speaking_min_ms == 0
+
+
+@pytest.mark.parametrize("line, message", [
+    ("bogus = 1", "unknown"),
+    ('echo_k = "x"', "audio.echo_k must be a number"),
+    ("echo_k = true", "audio.echo_k must be a number"),
+    ("echo_k = 0", "audio.echo_k = 0 outside"),
+    ("echo_k = 1000", "outside"),
+    ("echo_tail_ms = -1", "outside"),
+    ("ref_window_ms = 5000", "outside"),
+    ("speaking_min_ms = -5", "outside"),
+    ("smooth = 1", "audio.smooth must be true or false"),
+    ('half_duplex = "yes"', "audio.half_duplex must be true or false"),
+])
+def test_audio_table_rejects_bad_values(tmp_path, line, message):
+    with pytest.raises(ValueError, match=message):
+        load_audio(write(tmp_path, f"[audio]\n{line}\n" + entry()))
+
+
+def test_audio_not_a_table(tmp_path):
+    with pytest.raises(ValueError, match="must be a table"):
+        load_audio(write(tmp_path, "audio = 3\n" + entry()))

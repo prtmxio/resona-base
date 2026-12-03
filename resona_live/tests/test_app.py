@@ -4,6 +4,7 @@ import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -12,7 +13,7 @@ from test_processors import wait_for
 
 import resona_live.app as appmod
 from resona_live.app import App, noise_check, refuse_if_busy, warmup
-from resona_live.companions import Companion
+from resona_live.companions import AudioConfig, Companion
 from resona_live.frames import TTS_SR
 from resona_live.processors.mic import FRAME
 from resona_live.processors.speaker import SimSpeaker
@@ -473,7 +474,7 @@ def startup(tmp_path, monkeypatch):
     monkeypatch.setattr(appmod, "refuse_if_busy", lambda: None)
     monkeypatch.setattr(appmod, "select_audio_device", lambda: None)
     monkeypatch.setattr(appmod, "load_profile", lambda path: SimpleNamespace(ref_language="en-us" if "ann" in str(path) else "hi-romanized"))
-    return SimpleNamespace(companions=str(toml))
+    return SimpleNamespace(companions=str(toml), echo_k=None, half_duplex=False)
 
 
 def run_fake(args, stdin, **kw):
@@ -502,6 +503,7 @@ def test_startup_banner_switch_through_stdin_and_quit(startup, capsys):
     assert time.perf_counter() - t0 < 3
     text = capsys.readouterr().out
     assert "ready: 1) Ann  2) Bob" in text
+    assert text.index("echo k=not calibrated (tail guard only; run calibrate)") < text.index("ready:")
     assert "type a number or a name to switch, 'quit' to exit" in text
     assert text.index("ready:") < text.index("-> now talking to Bob (hi-romanized)")
     assert text.count("warm tts") == 2
@@ -581,3 +583,69 @@ def test_bad_companions_file_is_a_clear_exit(startup, tmp_path):
     startup.companions = str(bad)
     with pytest.raises(SystemExit, match="no \\[\\[companion\\]\\] entries"):
         run_fake(startup, open(os.devnull))
+
+
+def test_speaker_is_built_before_the_mic_and_shares_its_level(monkeypatch):
+    order = []
+
+    class SpyMic(appmod.MicSource):
+        def __init__(self, *a, **k):
+            order.append("mic")
+            super().__init__(*a, **k)
+
+    def speaker(gate):
+        order.append("speaker")
+        return SimSpeaker(gate)
+
+    monkeypatch.setattr(appmod, "MicSource", SpyMic)
+    app = App(companions(), fns=fake_fns(), speaker=speaker, live_mic=False)
+    assert order == ["speaker", "mic"] and app.mic.level is app.spk.level
+    assert (app.mic.echo_k, app.mic.half_duplex, app.mic.smooth, app.mic.speaking_min_frames) == (None, False, False, 10)
+
+
+def test_audio_config_reaches_mic_and_speaker_level():
+    audio = AudioConfig(echo_k=1.5, echo_tail_ms=200, ref_window_ms=100, speaking_min_ms=500, smooth=True, half_duplex=True)
+    app = App(companions(), fns=fake_fns(), speaker=SimSpeaker, live_mic=False, audio=audio)
+    assert (app.mic.echo_k, app.mic.half_duplex, app.mic.smooth) == (1.5, True, True)
+    assert app.mic.speaking_min_frames == 20 and app.mic.ref_window_s == 0.1 and app.spk.level.tail_s == 0.2
+
+
+def test_echo_line():
+    assert appmod.echo_line(AudioConfig(echo_k=1.5)) == "echo k=1.5"
+    assert "not calibrated" in appmod.echo_line(AudioConfig())
+
+
+class Stop(Exception):
+    pass
+
+
+def test_cli_overrides_the_audio_table(startup, monkeypatch):
+    toml = Path(startup.companions)
+    toml.write_text("[audio]\necho_k = 1.0\nsmooth = true\n" + toml.read_text())
+    seen = {}
+
+    def spy(*a, **k):
+        seen.update(k)
+        raise Stop
+
+    monkeypatch.setattr(appmod, "App", spy)
+    with pytest.raises(Stop):
+        run_fake(startup, open(os.devnull))
+    assert seen["audio"] == AudioConfig(echo_k=1.0, smooth=True)
+    startup.echo_k, startup.half_duplex = 2.5, True
+    with pytest.raises(Stop):
+        run_fake(startup, open(os.devnull))
+    assert seen["audio"] == AudioConfig(echo_k=2.5, smooth=True, half_duplex=True)
+
+
+def test_bad_audio_table_is_a_clear_exit(startup):
+    toml = Path(startup.companions)
+    toml.write_text("[audio]\necho_k = 0\n" + toml.read_text())
+    with pytest.raises(SystemExit, match="audio.echo_k = 0 outside"):
+        run_fake(startup, open(os.devnull))
+
+
+def test_cli_rejects_bad_echo_k_and_accepts_flags():
+    with pytest.raises(SystemExit) as e:
+        appmod.main(["--echo-k", "0"])
+    assert e.value.code == 2

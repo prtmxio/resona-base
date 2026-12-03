@@ -22,6 +22,38 @@ def cap(history: list[dict], limit: int = HISTORY_CHARS) -> list[dict]:
     return view
 
 
+@dataclass(frozen=True)
+class AudioConfig:
+    echo_k: float | None = None
+    echo_tail_ms: float = 300
+    ref_window_ms: float = 150
+    speaking_min_ms: float = 0
+    smooth: bool = False
+    half_duplex: bool = False
+
+
+AUDIO_MAX = {"echo_k": 100, "echo_tail_ms": 2000, "ref_window_ms": 1000, "speaking_min_ms": 5000}
+
+
+def load_audio(path) -> AudioConfig:
+    with open(path, "rb") as f:
+        table = tomllib.load(f).get("audio", {})
+    if not isinstance(table, dict):
+        raise ValueError(f"{path}: [audio] must be a table")
+    unknown = sorted(set(table) - set(AudioConfig.__dataclass_fields__))
+    if unknown:
+        raise ValueError(f"{path}: unknown [audio] keys {unknown}")
+    for key, value in table.items():
+        if key in ("smooth", "half_duplex"):
+            if not isinstance(value, bool):
+                raise ValueError(f"{path}: audio.{key} must be true or false")
+        elif isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError(f"{path}: audio.{key} must be a number")
+        elif not 0 <= value <= AUDIO_MAX[key] or (key == "echo_k" and value == 0):
+            raise ValueError(f"{path}: audio.{key} = {value} outside {'(0' if key == 'echo_k' else '[0'}, {AUDIO_MAX[key]}]")
+    return AudioConfig(**table)
+
+
 @dataclass
 class Companion:
     name: str

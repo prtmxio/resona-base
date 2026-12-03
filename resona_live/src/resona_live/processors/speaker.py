@@ -1,5 +1,6 @@
 import asyncio
 import contextlib
+import math
 import threading
 import time
 from collections import deque
@@ -24,6 +25,32 @@ def fade(samples: np.ndarray) -> np.ndarray:
     return out
 
 
+class OutputLevel:
+    def __init__(self, tail_s: float = 0.3, maxlen: int = 64):
+        self.tail_s = tail_s
+        self.blocks: deque[tuple[float, float, float]] = deque(maxlen=maxlen)
+        self.end = -math.inf
+        self.lock = threading.Lock()
+
+    def add(self, t0: float, t1: float, rms: float) -> None:
+        with self.lock:
+            self.blocks.append((t0, t1, rms))
+            self.end = t1
+
+    def ref(self, t0: float, t1: float) -> float:
+        with self.lock:
+            return max((r for b0, b1, r in self.blocks if b1 > t0 and b0 < t1), default=0.0)
+
+    def speaking(self, t: float) -> bool:
+        return t < self.end + self.tail_s
+
+    def cut(self, t: float) -> None:
+        with self.lock:
+            while self.blocks and self.blocks[-1][0] >= t:
+                self.blocks.pop()
+            self.end = min(self.end, t)
+
+
 class _SpeakerBase(Processor):
     def __init__(self, gate: asyncio.Event, start_delay_ms: float = 0, maxsize: int = 8):
         super().__init__(maxsize)
@@ -32,6 +59,7 @@ class _SpeakerBase(Processor):
         self.replies: list[dict] = []
         self.report = None  # set to Pipeline.broadcast; heard reports go through loop.call_soon
         self.cut_dac: float | None = None
+        self.level = OutputLevel()
         self._reply_turn: int | None = None
         self._reset_reply()
 
@@ -190,6 +218,9 @@ class Speaker(_SpeakerBase):
                 self._reply_turn = None
                 self._finish_reply()
                 drained = True
+        if out.any():
+            dac = now + (time_info.outputBufferDacTime - time_info.currentTime)
+            self.level.add(dac, dac + frames / TTS_SR, float(np.sqrt(np.mean(out**2))))
         outdata[:, 0] = out  # outdata (frames, 1); column 0 is (frames,)
         if drained and self.loop is not None:
             delay = (self.stream.latency if self.stream is not None else 0) + 0.15
@@ -201,6 +232,8 @@ class Speaker(_SpeakerBase):
 class SimSpeaker(_SpeakerBase):
     def __init__(self, gate: asyncio.Event, clock=time.perf_counter, **kw):
         super().__init__(gate, **kw)
+        # the sim records a whole queued reply at once, so the ring must hold all of it
+        self.level = OutputLevel(maxlen=4096)
         self.clock = clock
         self._play_end: float | None = None
         self._markers: list[tuple[float, tuple]] = []
@@ -215,6 +248,7 @@ class SimSpeaker(_SpeakerBase):
             now = self.clock()
             heard = max((v[1] for t, v in self._markers if t <= now), default=0)
             self.cut_dac = now
+            self.level.cut(now)
             self._finish_reply(interrupted=True)
             self._play_end = None
             self._markers.clear()
@@ -233,6 +267,10 @@ class SimSpeaker(_SpeakerBase):
                 self._add_gap(round(max(0.0, now - self._play_end) * TTS_SR))
                 start = max(now, self._play_end)
             self._play_end = start + len(data) / TTS_SR
+            for i in range(0, len(data), BLOCK):
+                block = data[i : i + BLOCK]
+                if block.any():
+                    self.level.add(start + i / TTS_SR, start + (i + len(block)) / TTS_SR, float(np.sqrt(np.mean(block**2))))
         elif isinstance(frame, Control) and frame.name == "sentence_end":
             self._begin_reply(frame.turn)
             self._markers.append((self.clock() if self._play_end is None else self._play_end, frame.value))

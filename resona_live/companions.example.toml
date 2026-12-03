@@ -15,3 +15,13 @@ name = "Dave"
 profile = "dave"
 language = "en-us"
 personality = "You are dry and concise. Keep replies to a sentence or two."
+
+# Optional echo handling for a reply that leaks from the headphones into the mic. All keys are optional.
+# echo_k unset = threshold stays at the speech floor (tail guard only); set it from calibration (--echo-k overrides).
+# [audio]
+# echo_k = 1.0
+# echo_tail_ms = 300
+# ref_window_ms = 150
+# speaking_min_ms = 0
+# smooth = false
+# half_duplex = false

@@ -8,6 +8,7 @@ from resona_live.audio import select_audio_device
 from resona_live.frames import MIC_SR, AudioIn, Interrupt
 from resona_live.pipeline import Processor
 from resona_live.processors.source import BLOCK
+from resona_live.processors.speaker import OutputLevel
 from resona_live.processors.turn import rms
 
 FRAME = 400
@@ -15,16 +16,24 @@ MIN_FRAMES = 10
 HANG = 2
 PREROLL = 20
 SPEECH_RMS = 0.01
+ECHO_WINDOW_S = 0.15
+SMOOTH = 0.2
 
 
 class MicSource(Processor):
-    def __init__(self, gate: asyncio.Event, device=None, maxsize: int = 4):
+    def __init__(self, gate: asyncio.Event, device=None, maxsize: int = 4, level: OutputLevel | None = None,
+                 echo_k: float | None = None, half_duplex: bool = False, smooth: bool = False,
+                 speaking_min_frames: int = MIN_FRAMES, ref_window_s: float = ECHO_WINDOW_S):
         super().__init__(maxsize)
+        self.level, self.echo_k, self.half_duplex, self.ref_window_s = level, echo_k, half_duplex, ref_window_s
+        self.smooth, self.speaking_min_frames = smooth, speaking_min_frames
+        self.thr, self.need, self.speaking = SPEECH_RMS, MIN_FRAMES, False
+        self.prev_x = self.prev_r = None
         self.gate = gate
         self.device = device
         self.broadcast = None  # set to Pipeline.broadcast
         self.frames: asyncio.Queue = asyncio.Queue()
-        self.ring: deque[np.ndarray] = deque(maxlen=PREROLL)
+        self.ring: deque[np.ndarray] = deque(maxlen=max(PREROLL, speaking_min_frames + 10))
         self.acc: list[np.ndarray] = []
         self.listening = False
         self.voiced = 0
@@ -58,6 +67,8 @@ class MicSource(Processor):
         while True:
             block, adc = await self.frames.get()
             self.ring.append(block)
+            if self.level is not None:
+                self._echo_state(adc)
             floor = not self.gate.is_set()
             if self.listening and not floor:
                 self.acc.append(block)
@@ -66,11 +77,32 @@ class MicSource(Processor):
                     await self.push(AudioIn(self.turn, out))
                 continue
             self.listening, self.acc = False, []
+            if self.speaking and self.half_duplex:
+                self.voiced = 0
+                continue
             if self._voiced(block, adc):
                 await self._start(interrupt=floor)
 
+    def _echo_state(self, adc: float) -> None:
+        self.speaking = self.level.speaking(adc)
+        if not self.speaking:
+            self.thr, self.need = SPEECH_RMS, MIN_FRAMES
+            self.prev_x = self.prev_r = None
+            return
+        r = self.level.ref(adc - self.ref_window_s, adc + FRAME / MIC_SR)
+        if self.smooth:
+            r = r if self.prev_r is None else SMOOTH * r + (1 - SMOOTH) * self.prev_r
+            self.prev_r = r
+        # without a calibrated echo_k the threshold stays SPEECH_RMS and only the tail guard and half-duplex act
+        self.thr = SPEECH_RMS if self.echo_k is None else max(SPEECH_RMS, self.echo_k * r)
+        self.need = self.speaking_min_frames
+
     def _voiced(self, block: np.ndarray, adc: float) -> bool:
-        if rms(block) >= SPEECH_RMS:
+        x = rms(block)
+        if self.smooth and self.speaking:
+            x = x if self.prev_x is None else SMOOTH * x + (1 - SMOOTH) * self.prev_x
+            self.prev_x = x
+        if x >= self.thr:
             if self.voiced == 0:
                 self.onset = adc
             self.voiced += 1
@@ -79,7 +111,7 @@ class MicSource(Processor):
             self.gap += 1
             if self.gap > HANG:
                 self.voiced = 0
-        return self.voiced >= MIN_FRAMES
+        return self.voiced >= self.need
 
     async def _start(self, interrupt: bool) -> None:
         self.turn += 1
@@ -89,5 +121,5 @@ class MicSource(Processor):
         self.fires.append((self.onset, time.perf_counter(), interrupt))
         self.listening = True
         self.voiced = self.gap = 0
-        preroll = np.concatenate(list(self.ring))  # 20 x (400,) -> (8000,)
+        preroll = np.concatenate(list(self.ring)[-max(PREROLL, self.need + 10) :])  # up to max(20, need + 10) x (400,) -> (n * 400,); (8000,) when idle
         await self.push(AudioIn(self.turn, preroll))
