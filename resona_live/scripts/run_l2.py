@@ -5,22 +5,28 @@ import math
 import os
 import random
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
+import tomllib
 import traceback
 from pathlib import Path
 
 import numpy as np
 from run_l1 import DEFAULT_CLIPS, PROFILES_DIR, REPLY_TIMEOUT_S, fake_clips, load_clips, make_pools, pct, real_fns, tap, warmup
+from run_leak import mic_signal, output_blocks, real_reply, synthetic_reply, user_clip
+
+from resona_live.app import DEFAULT_COMPANIONS
 
 from resona_live.audio import select_audio_device
 from resona_live.frames import MIC_SR, TTS_SR, Control, Interrupt, Transcript, TTSAudio, TurnEnd
 from resona_live.pipeline import Pipeline
 from resona_live.processors.asr import ASR
 from resona_live.processors.llm import LLM
-from resona_live.processors.mic import FRAME, HANG, MIN_FRAMES, PREROLL, SPEECH_RMS, MicSource
-from resona_live.processors.speaker import SimSpeaker, Speaker
+from resona_live.processors.mic import ECHO_WINDOW_S, FRAME, HANG, MIN_FRAMES, PREROLL, SPEECH_RMS, MicSource
+from resona_live.processors.speaker import OutputLevel, SimSpeaker, Speaker
 from resona_live.processors.tts import TTS
 from resona_live.processors.turn import Turn, rms
 
@@ -824,6 +830,239 @@ async def calibrate() -> dict:
     return {"stats": stats, "mic_latency_ms": mic.latency * 1000, "input_overflows": mic.overflows}
 
 
+class CalibrationError(Exception):
+    pass
+
+
+NOISE_S = 1.5
+SETTLE_S_ECHO = 0.3
+LEAK_MIN_DB = 6
+K_MARGIN = 1.5
+K_MAX = 100.0
+HEADROOM_WARN_DB = 6
+MIN_ECHO_FRAMES = 20
+MAX_REPLY_S = 10
+MIN_REPLY_S = 3
+DELAY_ASSUMED_MS = (20, 80)
+LIVE_TIMEOUT_S = 10
+ECHO_JSON = "echo_calibration.json"
+
+
+def recommend_k(rho_p999: float) -> float:
+    k = K_MARGIN * rho_p999
+    if not math.isfinite(k) or k <= 0:
+        raise CalibrationError(f"cannot recommend echo_k from rho p99.9 = {rho_p999}")
+    return min(k, K_MAX)
+
+
+def estimate_delay(mic_x: np.ndarray, mic_adc: np.ndarray, out_env: np.ndarray, out_t0: float) -> tuple[float, float]:
+    hop = FRAME / MIC_SR
+    out_t = out_t0 + (np.arange(len(out_env)) + 0.5) * hop
+    mid = mic_adc + hop / 2
+    best, best_corr = 0.0, -2.0
+    for lag in np.arange(0.0, 0.3001, 0.005):
+        shifted = np.interp(mid - lag, out_t, out_env, left=0.0, right=0.0)
+        if shifted.std() == 0 or mic_x.std() == 0:
+            continue
+        corr = float(np.corrcoef(mic_x, shifted)[0, 1])
+        if corr > best_corr:
+            best, best_corr = lag, corr
+    return best * 1000, best_corr
+
+
+def envelope(reply: np.ndarray) -> np.ndarray:
+    n = len(reply) * MIC_SR // TTS_SR // FRAME
+    hop = FRAME * TTS_SR // MIC_SR
+    return np.array([rms(reply[i * hop : (i + 1) * hop]) for i in range(n)])  # (N,) at 24 kHz -> (n,) per 25 ms
+
+
+def headroom_lines(headroom_db: float) -> list[str]:
+    if headroom_db < 0:
+        return [f"barge-in impossible at this volume: lower volume by >= {-headroom_db + 3:.0f} dB or use --half-duplex"]
+    if headroom_db < HEADROOM_WARN_DB:
+        return [f"warning: only {headroom_db:.1f} dB of headroom, barge-in will be marginal at this volume"]
+    return [f"headroom {headroom_db:.1f} dB, barge-in should work at this volume"]
+
+
+def speech_rms(clips: list[np.ndarray]) -> float:
+    levels = [rms(c[i : i + FRAME]) for c in clips for i in range(0, len(c) - FRAME + 1, FRAME)]
+    return float(np.median([x for x in levels if x >= SPEECH_RMS]))
+
+
+def analyze(rec: dict, user_rms: float) -> dict:
+    noise = max(float(np.percentile(rec["noise_x"], 90)), 1e-9)
+    # below SPEECH_RMS the detector's floor already dominates k * ref, and noise over a near-zero ref would inflate rho
+    mask = (rec["play_ref"] >= SPEECH_RMS) & rec["play_speaking"]
+    if mask.sum() < MIN_ECHO_FRAMES:
+        raise CalibrationError(f"only {int(mask.sum())} playback frames recorded")
+    x, ref = rec["play_x"][mask], rec["play_ref"][mask]
+    leak_db = 20 * math.log10(float(np.median(x)) / noise)
+    if leak_db < LEAK_MIN_DB:
+        raise CalibrationError("no leak measured (headphones not leaking or wrong input device)")
+    rho = x / ref
+    p50, p999 = (float(v) for v in np.percentile(rho, [50, 99.9]))
+    k = recommend_k(p999)
+    ref_p50 = float(np.median(ref))
+    near = (rec["play_adc"] >= rec["first_audio"] - 0.05) & (rec["play_adc"] <= rec["first_audio"] + len(rec["out_env"]) * FRAME / MIC_SR + 0.4)
+    delay_ms, corr = estimate_delay(rec["play_x"][near], rec["play_adc"][near], rec["out_env"], rec["first_audio"])
+    headroom = 20 * math.log10(user_rms / (k * ref_p50))
+    warnings = []
+    if corr < 0.3:
+        warnings.append(f"delay estimate unreliable (correlation {corr:.2f})")
+    elif not DELAY_ASSUMED_MS[0] <= delay_ms <= DELAY_ASSUMED_MS[1]:
+        warnings.append(f"output->mic delay {delay_ms:.0f} ms is outside the assumed {DELAY_ASSUMED_MS[0]}-{DELAY_ASSUMED_MS[1]} ms")
+    if delay_ms > ECHO_WINDOW_S * 1000:
+        warnings.append(f"delay exceeds ref_window_ms ({ECHO_WINDOW_S * 1000:.0f}); raise ref_window_ms")
+    return {"echo_k": k, "rho_p50": p50, "rho_p999": p999, "ref_p50": ref_p50, "noise_floor_rms": noise,
+            "playback_rms_median": float(np.median(x)), "leak_db": leak_db, "delay_ms": delay_ms, "delay_corr": corr,
+            "user_speech_rms": user_rms, "headroom_dB": headroom, "n_echo_frames": int(mask.sum()), "warnings": warnings}
+
+
+def set_echo_k(path: Path, k: float) -> str:
+    text = f"{k:.4g}"
+    if not math.isfinite(k) or float(text) <= 0:
+        raise CalibrationError(f"refusing to write echo_k = {k}")
+    lines = path.read_text().splitlines()
+    header = next((i for i, line in enumerate(lines) if re.fullmatch(r"\s*\[audio\]\s*(#.*)?", line)), None)
+    new = f"echo_k = {text}"
+    if header is None:
+        lines += ["", "[audio]", new]
+    else:
+        end = next((i for i in range(header + 1, len(lines)) if lines[i].lstrip().startswith("[")), len(lines))
+        key = next((i for i in range(header + 1, end) if re.match(r"\s*echo_k\s*=", lines[i])), None)
+        if key is None:
+            lines.insert(header + 1, new)
+        else:
+            comment = re.search(r"\s+#.*$", lines[key])
+            lines[key] = new + (comment.group(0) if comment else "")
+    out = "\n".join(lines) + "\n"
+    tomllib.loads(out)
+    tmp = tempfile.NamedTemporaryFile("w", dir=path.parent, prefix=path.name, suffix=".tmp", delete=False)
+    with tmp:
+        tmp.write(out)
+    shutil.copymode(path, tmp.name)
+    os.replace(tmp.name, path)
+    return new
+
+
+def split_frames(frames: list[tuple[float, float, float, bool]], t_live: float, t_play: float) -> dict:
+    noise = [f for f in frames if t_live + SETTLE_S_ECHO <= f[1] < t_play - 0.05]
+    play = [f for f in frames if f[1] >= t_play]
+    if not noise or not play:
+        raise CalibrationError("no frames recorded")
+    return {"noise_x": np.array([f[0] for f in noise]), "play_x": np.array([f[0] for f in play]),
+            "play_adc": np.array([f[1] for f in play]), "play_ref": np.array([f[2] for f in play]),
+            "play_speaking": np.array([f[3] for f in play])}
+
+
+def record_fake(reply: np.ndarray, g: float = 0.3, d_ms: int = 50, sigma: float = 0.003) -> dict:
+    from scipy.signal import resample_poly
+
+    reply16 = resample_poly(reply, 2, 3).astype(np.float32)  # (N,) at 24 kHz -> (2N/3,) at 16 kHz
+    t_play = NOISE_S + SETTLE_S_ECHO
+    lead = np.zeros(int(t_play * MIC_SR), dtype=np.float32)
+    mic = np.concatenate([lead, mic_signal(reply16, g, d_ms, 0.0, seed=1)]) + np.random.default_rng(2).normal(0, sigma, len(lead) + len(reply16) + MIC_SR).astype(np.float32)
+    blocks = [(a + t_play, b + t_play, r) for a, b, r in output_blocks(reply)]
+    level, bi, frames = OutputLevel(), 0, []
+    for k in range(len(mic) // FRAME):
+        adc = k * FRAME / MIC_SR
+        while bi < len(blocks) and blocks[bi][0] <= adc:
+            level.add(*blocks[bi])
+            bi += 1
+        frames.append((rms(mic[k * FRAME : (k + 1) * FRAME]), adc, level.ref(adc - ECHO_WINDOW_S, adc + FRAME / MIC_SR), level.speaking(adc)))
+    return {**split_frames(frames, 0.0, t_play), "first_audio": t_play, "out_env": envelope(reply)}
+
+
+async def record_real(reply: np.ndarray, device) -> dict:
+    gate = asyncio.Event()
+    gate.set()
+    spk = Speaker(gate, device=device)
+    mic = MicSource(gate, device=device, level=spk.level)
+    mic.broadcast = lambda frame: None
+    frames: list[tuple[float, float, float, bool]] = []
+
+    async def collect():
+        while True:
+            block, adc = await mic.frames.get()
+            frames.append((rms(block), adc, spk.level.ref(adc - ECHO_WINDOW_S, adc + FRAME / MIC_SR), spk.level.speaking(adc)))
+
+    mic.listen = collect
+    tasks = [asyncio.create_task(mic.run()), asyncio.create_task(spk.run())]
+
+    async def wait(pred, timeout: float, what: str) -> None:
+        if not await until(lambda: pred() or any(t.done() for t in tasks), timeout):
+            raise CalibrationError(f"{what} timed out after {timeout:.0f} s")
+        for t in tasks:
+            if t.done():
+                t.result()
+                raise CalibrationError("an audio stream task ended early")
+
+    try:
+        await wait(lambda: spk.stream is not None and mic.latency > 0, LIVE_TIMEOUT_S, "opening the audio streams")
+        t_live = time.perf_counter()
+        await asyncio.sleep(SETTLE_S_ECHO + NOISE_S)
+        t_play = time.perf_counter()
+        await spk.inbox.put(TTSAudio(1, reply))
+        await spk.inbox.put(Control(1, "reply_end"))
+        await wait(lambda: len(spk.replies) >= 1, len(reply) / TTS_SR + 15, "playback")
+        await asyncio.sleep(0.5)
+        first_audio = spk.replies[0]["first_audio"]
+        if first_audio is None:
+            raise CalibrationError("the speaker never produced audio")
+    finally:
+        for t in tasks:
+            t.cancel()
+    return {**split_frames(frames, t_live, t_play), "first_audio": first_audio, "out_env": envelope(reply)}
+
+
+def load_echo_reply(args) -> np.ndarray:
+    reply = np.load(args.reply) if args.reply else real_reply()
+    reply = np.asarray(reply, dtype=np.float32)[: MAX_REPLY_S * TTS_SR]
+    if len(reply) < MIN_REPLY_S * TTS_SR:
+        raise CalibrationError(f"reply is {len(reply) / TTS_SR:.1f} s, need at least {MIN_REPLY_S} s")
+    return reply
+
+
+def calibrate_echo(args) -> None:
+    try:
+        if args.fake:
+            reply, clips = synthetic_reply(MAX_REPLY_S), [user_clip(True)]
+            rec = record_fake(reply)
+        else:
+            refuse_if_busy()
+            reply = load_echo_reply(args)
+            device = select_audio_device()
+            clips = load_clips(DEFAULT_CLIPS)
+            print(f"playing a {len(reply) / TTS_SR:.0f} s reply at the current system volume, stay silent ({NOISE_S} s of silence first)", flush=True)
+            rec = asyncio.run(asyncio.wait_for(record_real(reply, device), LIVE_TIMEOUT_S + NOISE_S + 3 * len(reply) / TTS_SR + 60))
+        result = analyze(rec, speech_rms(clips))
+    except CalibrationError as e:
+        sys.exit(f"echo calibration failed: {e}")
+    lines = headroom_lines(result["headroom_dB"])
+    print(f"leak {result['leak_db']:.1f} dB over the noise floor, rho median {result['rho_p50']:.3f} p99.9 {result['rho_p999']:.3f}, "
+          f"delay {result['delay_ms']:.0f} ms (corr {result['delay_corr']:.2f}), headroom {result['headroom_dB']:.1f} dB")
+    for line in [*result["warnings"], *lines]:
+        print(line, flush=True)
+    line = f"echo_k = {result['echo_k']:.4g}"
+    written = args.write and result["headroom_dB"] >= 0
+    if args.write and not written:
+        print("not written: barge-in is impossible at this volume, fix the volume and rerun")
+    if written:
+        try:
+            line = set_echo_k(Path(args.companions), result["echo_k"])
+        except CalibrationError as e:
+            sys.exit(f"echo calibration failed: {e}")
+        print(f"wrote {line} to {args.companions}")
+    elif not args.write:
+        print(f"recommended: {line}   (add under [audio], or rerun with --write)")
+    out = RESULTS_DIR / (args.out or ECHO_JSON)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps({**result, "messages": lines, "written": written, "fake": bool(args.fake)}, indent=2))
+    print(f"wrote {out}")
+    if result["headroom_dB"] < 0:
+        sys.exit(1)
+
+
 async def drive(rig: Rig, body):
     rig.task = asyncio.create_task(rig.pipe.run())
     try:
@@ -868,21 +1107,29 @@ def main() -> None:
     parser.add_argument("--trials", type=int)
     parser.add_argument("--auto-trials", type=int, nargs="?", const=30, help="unattended: recorded clips injected as mic frames, real models and speaker (default 30)")
     parser.add_argument("--calibrate", action="store_true")
+    parser.add_argument("--calibrate-echo", action="store_true", help="play one reply through the device, measure the leak into the mic, recommend echo_k")
+    parser.add_argument("--write", action="store_true", help="with --calibrate-echo: write echo_k into the [audio] table of --companions")
+    parser.add_argument("--reply", type=Path, help="with --calibrate-echo: .npy of a 24 kHz float32 reply (default data/leak/reply.npy, rendered once if missing)")
+    parser.add_argument("--companions", type=Path, default=DEFAULT_COMPANIONS, help="with --write: companions.toml to update")
     parser.add_argument("--false-trigger", action="store_true")
     parser.add_argument("--replies", type=int, default=30)
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--voice", default="pritam", help="profile name under resona_base/profiles/")
     parser.add_argument("--out", type=Path, help="json path; relative paths are under eval/results/")
     args = parser.parse_args()
-    if sum([args.calibrate, args.false_trigger, args.trials is not None, args.auto_trials is not None]) != 1:
-        parser.error("choose exactly one of --calibrate, --false-trigger, --trials N, --auto-trials N")
+    if sum([args.calibrate, args.calibrate_echo, args.false_trigger, args.trials is not None, args.auto_trials is not None]) != 1:
+        parser.error("choose exactly one of --calibrate, --calibrate-echo, --false-trigger, --trials N, --auto-trials N")
     if args.fake and args.calibrate:
-        parser.error("--fake works with --trials, --auto-trials or --false-trigger only")
+        parser.error("--fake works with --trials, --auto-trials, --false-trigger or --calibrate-echo only")
+    if args.write and not args.calibrate_echo:
+        parser.error("--write needs --calibrate-echo")
 
     rng = random.Random(args.seed)
     result: dict = {}
     try:
-        if args.calibrate:
+        if args.calibrate_echo:
+            calibrate_echo(args)
+        elif args.calibrate:
             result.update(asyncio.run(calibrate()))
         elif args.fake:
             asyncio.run(run_fake(args, rng, result))
