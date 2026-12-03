@@ -3,6 +3,7 @@ import asyncio
 import dataclasses
 import math
 import os
+import signal
 import subprocess
 import sys
 import threading
@@ -13,9 +14,10 @@ from pathlib import Path
 
 import numpy as np
 
+from resona_live.aec import AecError, AecSession
 from resona_live.audio import select_audio_device
 from resona_live.companions import AudioConfig, load_audio, load_companions
-from resona_live.frames import MIC_SR, LLMText, Transcript
+from resona_live.frames import MIC_SR, TTS_SR, Control, LLMText, Transcript, TTSAudio
 from resona_live.pipeline import Pipeline
 from resona_live.processors.asr import ASR
 from resona_live.processors.llm import LLM
@@ -29,6 +31,7 @@ DEFAULT_COMPANIONS = ROOT / "companions.toml"
 BUSY_PATTERN = r"resona_live\.app|run_l[0-9]|bench_|warmup"
 GPU_BUSY_MIB = 300
 WARMUP_TIMEOUT_S = 180
+AEC_DRAIN_SLACK_S = 10
 READY_TIMEOUT_S = 10
 NOISE_MARGIN_DB = 10
 
@@ -37,6 +40,7 @@ class App:
     def __init__(self, companions, fns=None, device=None, speaker=None, live_mic=True, audio=None):
         fns = fns or {}
         self.audio = audio = audio or AudioConfig()
+        self.warm_audio = None
         self.companions, self.active, self.pending = companions, companions[0], None
         self.stop = asyncio.Event()
         self.gate = asyncio.Event()
@@ -137,7 +141,9 @@ async def warmup(app: App) -> None:
         # a draw can come back empty at random ("No valid speech tokens"); that is not a load failure
         for attempt in range(3):
             try:
-                list(app.tts.fn("Hello there, it is nice to meet you.", c.profile, c.language))
+                chunks = [np.asarray(a, dtype=np.float32) for a in app.tts.fn("Hello there, it is nice to meet you.", c.profile, c.language)]
+                if c is app.active and chunks:
+                    app.warm_audio = np.concatenate(chunks)  # list of (Ni,) float32 -> (sum Ni,) float32
                 return
             except ValueError as e:
                 if "No valid speech tokens" not in str(e) or attempt == 2:
@@ -240,8 +246,33 @@ def _read_stdin(app: App, loop: asyncio.AbstractEventLoop, stdin) -> None:
 
 def echo_line(audio: AudioConfig) -> str:
     if audio.echo_k is None:
-        return "echo k=not calibrated (tail guard only; run calibrate)"
+        return "echo k=not calibrated (aec on)" if audio.aec else "echo k=not calibrated (tail guard only; run calibrate)"
     return f"echo k={audio.echo_k}"
+
+
+async def aec_warmup(app: App) -> None:
+    n0 = len(app.spk.replies)
+    half_duplex, app.mic.half_duplex = app.mic.half_duplex, True
+    try:
+        n = round(app.audio.aec_warmup_s * TTS_SR)
+        if app.warm_audio is None or not len(app.warm_audio):
+            raise RuntimeError("no warm-up phrase was synthesised")
+        looped = np.tile(app.warm_audio, math.ceil(n / len(app.warm_audio)))[:n]  # (L,) -> (reps * L,) -> (n,)
+        print(f"aec: warming up for {app.audio.aec_warmup_s:g} s", flush=True)
+        app.gate.clear()
+        await app.spk.inbox.put(TTSAudio(app.mic.turn, looped))
+        await app.spk.inbox.put(Control(app.mic.turn, "reply_end"))
+        deadline = time.perf_counter() + app.audio.aec_warmup_s + AEC_DRAIN_SLACK_S
+        while not (app.gate.is_set() and len(app.spk.replies) > n0):
+            if time.perf_counter() > deadline:
+                raise TimeoutError("playback did not drain")
+            await asyncio.sleep(0.02)
+        del app.spk.replies[n0:]
+    except Exception as e:
+        print(f"warning: aec warm-up skipped ({type(e).__name__}: {e})", flush=True)
+        app.gate.set()
+    finally:
+        app.mic.half_duplex = half_duplex
 
 
 async def _session(app: App, stdin, live_mic: bool) -> None:
@@ -257,6 +288,8 @@ async def _session(app: App, stdin, live_mic: bool) -> None:
                 raise RuntimeError(f"audio streams did not open within {READY_TIMEOUT_S} s")
             await asyncio.sleep(0.05)
         if not task.done():
+            if app.audio.aec and app.audio.aec_warmup_s > 0:
+                await aec_warmup(app)
             print(echo_line(app.audio), flush=True)
             names = "  ".join(f"{i}) {c.name}" for i, c in enumerate(app.companions, 1))
             print(f"ready: {names}", flush=True)
@@ -267,7 +300,7 @@ async def _session(app: App, stdin, live_mic: bool) -> None:
         task.cancel()
 
 
-def _run(args, fns=None, speaker=None, live_mic=True, stdin=None) -> int:
+def _run(args, fns=None, speaker=None, live_mic=True, stdin=None, aec_session=None) -> int:
     refuse_if_busy()
     path = Path(args.companions)
     if not path.is_file():
@@ -286,11 +319,26 @@ def _run(args, fns=None, speaker=None, live_mic=True, stdin=None) -> int:
         audio = dataclasses.replace(audio, echo_k=args.echo_k)
     if args.half_duplex:
         audio = dataclasses.replace(audio, half_duplex=True)
-    device = select_audio_device()
-    if live_mic:
-        noise_check(device)
-    app = App(companions, fns=fns, device=device, speaker=speaker, live_mic=live_mic, audio=audio)
-    asyncio.run(_session(app, stdin or sys.stdin, live_mic))
+    if args.aec:
+        audio = dataclasses.replace(audio, aec=True)
+    if args.aec_warmup is not None:
+        audio = dataclasses.replace(audio, aec_warmup_s=args.aec_warmup)
+    session = None
+    if audio.aec:
+        session = aec_session or AecSession()
+        try:
+            print(f"aec: on ({session.start()})", flush=True)
+        except AecError as e:
+            sys.exit(f"aec failed: {e}")
+    try:
+        device = select_audio_device()
+        if live_mic:
+            noise_check(device)
+        app = App(companions, fns=fns, device=device, speaker=speaker, live_mic=live_mic, audio=audio)
+        asyncio.run(_session(app, stdin or sys.stdin, live_mic))
+    finally:
+        if session is not None:
+            session.stop()
     return 0
 
 
@@ -317,6 +365,13 @@ def _positive(text: str) -> float:
     return value
 
 
+def _non_negative(text: str) -> float:
+    value = float(text)
+    if not 0 <= value <= 30:
+        raise argparse.ArgumentTypeError("must be in [0, 30]")
+    return value
+
+
 def main(argv=None) -> None:
     os.environ["HF_HUB_OFFLINE"] = "1"
     os.environ["TRANSFORMERS_OFFLINE"] = "1"
@@ -324,7 +379,11 @@ def main(argv=None) -> None:
     parser.add_argument("--companions", default=DEFAULT_COMPANIONS)
     parser.add_argument("--echo-k", type=_positive, help="echo threshold multiplier; overrides [audio] echo_k")
     parser.add_argument("--half-duplex", action="store_true", help="ignore the mic while the reply plays (no barge-in)")
+    parser.add_argument("--aec", action="store_true", help="load PipeWire/Pulse module-echo-cancel (webrtc) for the session; overrides [audio] aec")
+    parser.add_argument("--aec-warmup", type=_non_negative, help="seconds of warm-up audio played before ready so the canceller adapts (0 = off)")
     args = parser.parse_args(argv)
+    # SIGINT is handled by asyncio.run (KeyboardInterrupt); SIGTERM must also unwind through _run's finally so the aec module is unloaded
+    signal.signal(signal.SIGTERM, lambda signum, frame: sys.exit(143))
     code = 1
     try:
         code = _guarded(lambda: _run(args))

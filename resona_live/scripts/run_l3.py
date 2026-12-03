@@ -4,6 +4,7 @@ import errno
 import itertools
 import json
 import os
+import signal
 import socket
 import sys
 import tempfile
@@ -19,6 +20,7 @@ import numpy as np
 from run_l1 import DEFAULT_CLIPS, PROFILES_DIR, REPLY_TIMEOUT_S, fake_clips, load_clips, real_fns, tap
 from run_l2 import AUTO_TIMING, FAKE_AUTO_TIMING, REPLY, RESULTS_DIR, until, usable_clips
 
+from resona_live.aec import AecError, AecSession
 from resona_live.app import ROOT, App, _guarded, refuse_if_busy, warmup
 from resona_live.audio import select_audio_device
 from resona_live.companions import cap, load_companions
@@ -365,12 +367,15 @@ def main(argv=None) -> None:
     parser.add_argument("--repeats", type=int, default=1)
     parser.add_argument("--deny-network", action="store_true", help="count and refuse inet connect attempts")
     parser.add_argument("--companions", type=Path)
+    parser.add_argument("--aec", action="store_true", help="real mode: route output through the module-echo-cancel virtual sink for the run and restore afterwards (mic is injected from clips, so this does not measure cancellation)")
     parser.add_argument("--out", type=Path, help="json path; relative paths are under eval/results/ (default l3_<fake|real>.json)")
     args = parser.parse_args(argv)
     if not args.fake and not args.auto:
         parser.error("real mode needs --auto")
     if args.fake and args.sink == "device":
         parser.error("--sink device needs real mode")
+    if args.aec and args.fake:
+        parser.error("--aec needs real mode")
     args.out = args.out or Path(f"l3_{'fake' if args.fake else 'real'}.json")
     os.environ["HF_HUB_OFFLINE"] = "1"
     os.environ["TRANSFORMERS_OFFLINE"] = "1"
@@ -379,15 +384,32 @@ def main(argv=None) -> None:
 
     def expire() -> None:
         print(f"watchdog: run exceeded {total_s} s, exiting", flush=True)
+        if session:
+            session.stop()
         os._exit(3)
 
     watchdog = threading.Timer(total_s, expire)
     watchdog.daemon = True
     watchdog.start()
+    session = AecSession() if args.aec else None
+    if session:
+        signal.signal(signal.SIGTERM, lambda signum, frame: sys.exit(143))
+
+    def go() -> int:
+        if session:
+            refuse_if_busy()
+            try:
+                print(f"aec: on ({session.start()})", flush=True)
+            except AecError as e:
+                sys.exit(f"aec failed: {e}")
+        return asyncio.run(run(args, attempts))
+
     code = 1
     try:
-        code = _guarded(lambda: asyncio.run(run(args, attempts)))
+        code = _guarded(go)
     finally:
+        if session:
+            session.stop()
         sys.stdout.flush()
         sys.stderr.flush()
         os._exit(code)

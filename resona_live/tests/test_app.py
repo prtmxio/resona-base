@@ -1,5 +1,6 @@
 import asyncio
 import os
+import signal
 import subprocess
 import sys
 import threading
@@ -13,6 +14,7 @@ from test_processors import wait_for
 
 import resona_live.app as appmod
 from resona_live.app import App, noise_check, refuse_if_busy, warmup
+from resona_live.aec import AecError
 from resona_live.companions import AudioConfig, Companion
 from resona_live.frames import TTS_SR
 from resona_live.processors.mic import FRAME
@@ -391,6 +393,7 @@ def test_main_forces_offline_env_before_anything_else(monkeypatch):
     seen, exits = [], []
     monkeypatch.setattr(appmod, "_run", lambda args: seen.append((os.environ["HF_HUB_OFFLINE"], os.environ["TRANSFORMERS_OFFLINE"], args.companions)) or 0)
     monkeypatch.setattr(os, "_exit", exits.append)
+    monkeypatch.setattr(appmod.signal, "signal", lambda *a: None)
     appmod.main(["--companions", "x.toml"])
     assert seen == [("1", "1", "x.toml")] and exits == [0]
 
@@ -474,7 +477,7 @@ def startup(tmp_path, monkeypatch):
     monkeypatch.setattr(appmod, "refuse_if_busy", lambda: None)
     monkeypatch.setattr(appmod, "select_audio_device", lambda: None)
     monkeypatch.setattr(appmod, "load_profile", lambda path: SimpleNamespace(ref_language="en-us" if "ann" in str(path) else "hi-romanized"))
-    return SimpleNamespace(companions=str(toml), echo_k=None, half_duplex=False)
+    return SimpleNamespace(companions=str(toml), echo_k=None, half_duplex=False, aec=False, aec_warmup=None)
 
 
 def run_fake(args, stdin, **kw):
@@ -649,3 +652,190 @@ def test_cli_rejects_bad_echo_k_and_accepts_flags():
     with pytest.raises(SystemExit) as e:
         appmod.main(["--echo-k", "0"])
     assert e.value.code == 2
+
+
+class FakeSession:
+    def __init__(self, log, fail=False):
+        self.log, self.fail = log, fail
+
+    def start(self):
+        self.log.append("aec_start")
+        if self.fail:
+            raise AecError("no pactl")
+        return "webrtc, source=s, sink=k"
+
+    def stop(self):
+        self.log.append("aec_stop")
+
+
+@pytest.fixture
+def traced(startup, monkeypatch):
+    log = []
+    monkeypatch.setattr(appmod, "refuse_if_busy", lambda: log.append("refuse"))
+    monkeypatch.setattr(appmod, "select_audio_device", lambda: log.append("select"))
+
+    async def session(app, stdin, live_mic):
+        log.append("session")
+
+    monkeypatch.setattr(appmod, "_session", session)
+    return log
+
+
+def test_aec_starts_after_refuse_before_streams_and_stops_on_quit(startup, traced, capsys):
+    startup.aec = True
+    run_fake(startup, open(os.devnull), aec_session=FakeSession(traced))
+    assert traced == ["refuse", "aec_start", "select", "session", "aec_stop"]
+    assert "aec: on (webrtc, source=s, sink=k)" in capsys.readouterr().out
+
+
+def test_aec_stops_when_the_session_raises(startup, traced, monkeypatch):
+    async def boom(app, stdin, live_mic):
+        raise RuntimeError("pipeline died")
+
+    monkeypatch.setattr(appmod, "_session", boom)
+    startup.aec = True
+    with pytest.raises(RuntimeError, match="pipeline died"):
+        run_fake(startup, open(os.devnull), aec_session=FakeSession(traced))
+    assert traced == ["refuse", "aec_start", "select", "aec_stop"]
+
+
+def test_aec_start_failure_is_a_clear_exit_before_any_stream(startup, traced):
+    startup.aec = True
+    with pytest.raises(SystemExit, match="aec failed: no pactl"):
+        run_fake(startup, open(os.devnull), aec_session=FakeSession(traced, fail=True))
+    assert "select" not in traced
+
+
+def test_aec_enabled_by_table_or_flag_only(startup, traced):
+    run_fake(startup, open(os.devnull), aec_session=FakeSession(traced))
+    assert "aec_start" not in traced
+    toml = Path(startup.companions)
+    toml.write_text("[audio]\naec = true\n" + toml.read_text())
+    run_fake(startup, open(os.devnull), aec_session=FakeSession(traced))
+    assert traced.count("aec_start") == 1
+
+
+def test_echo_line_with_aec():
+    assert appmod.echo_line(AudioConfig(aec=True)) == "echo k=not calibrated (aec on)"
+    assert appmod.echo_line(AudioConfig(aec=True, echo_k=1.2)) == "echo k=1.2"
+
+
+def test_cli_aec_flags_override_the_table(startup, monkeypatch):
+    toml = Path(startup.companions)
+    toml.write_text("[audio]\naec_warmup_s = 5\n" + toml.read_text())
+    seen = {}
+
+    def spy(*a, **k):
+        seen.update(k)
+        raise Stop
+
+    monkeypatch.setattr(appmod, "App", spy)
+    startup.aec, startup.aec_warmup = True, 0.0
+    with pytest.raises(Stop):
+        run_fake(startup, open(os.devnull), aec_session=FakeSession([]))
+    assert seen["audio"].aec and seen["audio"].aec_warmup_s == 0.0
+
+
+def test_cli_rejects_bad_aec_warmup():
+    with pytest.raises(SystemExit) as e:
+        appmod.main(["--aec-warmup", "99"])
+    assert e.value.code == 2
+
+
+def warm_app(seconds=1.0):
+    log = []
+    fns = fake_fns(log)
+    fns["tts"] = lambda text, profile, language: iter([np.full(2400, 0.2, dtype=np.float32)])
+    audio = AudioConfig(aec=True, aec_warmup_s=seconds)
+    return App(companions(), fns=fns, speaker=SimSpeaker, live_mic=False, audio=audio), log
+
+
+def test_aec_warmup_plays_without_starting_a_turn_or_history():
+    app, log = warm_app(1.0)
+
+    async def main():
+        await warmup(app)
+        assert len(app.warm_audio) == 2400
+        task = asyncio.create_task(app.run())
+        t0 = time.perf_counter()
+        await appmod.aec_warmup(app)
+        took = time.perf_counter() - t0
+        app.stop.set()
+        await asyncio.wait_for(task, 3)
+        return took
+
+    took = asyncio.run(main())
+    assert 0.9 <= took < 4
+    assert app.mic.turn == 0 and app.mic.fires == [] and app.llm.messages == [] and app.asr.carry == ""
+    assert app.gate.is_set() and len(app.spk.replies) == 0 and app.mic.half_duplex is False
+    assert app.spk.level.end > 0 and [k for k, _ in log] == ["llm"]
+
+
+def test_aec_warmup_failure_warns_and_continues(capsys):
+    app, _ = warm_app(1.0)
+    app.warm_audio = None
+    asyncio.run(appmod.aec_warmup(app))
+    assert "warning: aec warm-up skipped" in capsys.readouterr().out
+    assert app.gate.is_set() and app.mic.half_duplex is False
+
+
+def test_session_warms_up_before_the_ready_banner(capsys):
+    app, _ = warm_app(0.5)
+    buf = []
+
+    def banner():
+        buf.append(capsys.readouterr().out)
+        return "ready:" in "".join(buf)
+
+    async def main():
+        session = asyncio.create_task(appmod._session(app, open(os.devnull), False))
+        await asyncio.wait_for(wait_for(banner), 8)
+        app.stop.set()
+        await asyncio.wait_for(session, 3)
+
+    asyncio.run(main())
+    text = "".join(buf)
+    assert text.index("aec: warming up") < text.index("echo k=not calibrated (aec on)") < text.index("ready:")
+
+
+SUBPROCESS = """
+import sys
+from types import SimpleNamespace
+import resona_live.app as m
+from resona_live.processors.speaker import SimSpeaker
+marker = sys.argv[1]
+class S:
+    def start(self): return "webrtc, source=s, sink=k"
+    def stop(self): open(marker, "w").write("stopped")
+def gen(*a):
+    return
+    yield
+m.refuse_if_busy = lambda: None
+m.select_audio_device = lambda: None
+m.load_profile = lambda p: SimpleNamespace(ref_language="en-us")
+real = m._run
+m._run = lambda args: real(args, fns={"turn": lambda a, sr: True, "asr": lambda *a: "", "llm": gen, "tts": gen},
+                           speaker=SimSpeaker, live_mic=False, aec_session=S())
+m.main(sys.argv[2:])
+"""
+
+
+@pytest.mark.parametrize("sig, code", [(signal.SIGINT, 130), (signal.SIGTERM, 143)])
+def test_signal_unloads_aec_and_exits_with_the_signal_code(startup, tmp_path, sig, code):
+    marker = tmp_path / "stopped"
+    env = {**os.environ, "RESONA_PROFILES_DIR": os.environ["RESONA_PROFILES_DIR"]}
+    proc = subprocess.Popen([sys.executable, "-c", SUBPROCESS, str(marker), "--companions", startup.companions,
+                             "--aec", "--aec-warmup", "0"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
+    watchdog = threading.Timer(30, proc.kill)
+    watchdog.start()
+    try:
+        while "ready:" not in proc.stdout.readline():
+            assert proc.poll() is None, proc.stderr.read()
+        t0 = time.perf_counter()
+        proc.send_signal(sig)
+        proc.wait(timeout=3)
+        assert proc.returncode == code and time.perf_counter() - t0 < 3
+        assert marker.read_text() == "stopped"
+    finally:
+        watchdog.cancel()
+        proc.kill()

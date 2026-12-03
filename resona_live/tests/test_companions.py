@@ -227,3 +227,23 @@ def test_audio_table_rejects_bad_values(tmp_path, line, message):
 def test_audio_not_a_table(tmp_path):
     with pytest.raises(ValueError, match="must be a table"):
         load_audio(write(tmp_path, "audio = 3\n" + entry()))
+
+
+def test_audio_aec_keys(tmp_path):
+    cfg = load_audio(write(tmp_path, "[audio]\naec = true\naec_warmup_s = 5\n" + entry()))
+    assert cfg.aec is True and cfg.aec_warmup_s == 5
+    default = load_audio(write(tmp_path, entry()))
+    assert default.aec is False and default.aec_warmup_s == 3
+    assert load_audio(write(tmp_path, "[audio]\naec_warmup_s = 0\n" + entry())).aec_warmup_s == 0
+
+
+@pytest.mark.parametrize("line, message", [
+    ("aec = 1", "audio.aec must be true or false"),
+    ('aec = "yes"', "audio.aec must be true or false"),
+    ("aec_warmup_s = -1", "outside"),
+    ("aec_warmup_s = 99", "outside"),
+    ('aec_warmup_s = "3"', "audio.aec_warmup_s must be a number"),
+])
+def test_audio_aec_rejects_bad_values(tmp_path, line, message):
+    with pytest.raises(ValueError, match=message):
+        load_audio(write(tmp_path, f"[audio]\n{line}\n" + entry()))

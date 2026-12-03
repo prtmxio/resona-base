@@ -30,9 +30,11 @@ class AudioConfig:
     speaking_min_ms: float = 0
     smooth: bool = False
     half_duplex: bool = False
+    aec: bool = False
+    aec_warmup_s: float = 3
 
 
-AUDIO_MAX = {"echo_k": 100, "echo_tail_ms": 2000, "ref_window_ms": 1000, "speaking_min_ms": 5000}
+AUDIO_MAX = {"echo_k": 100, "echo_tail_ms": 2000, "ref_window_ms": 1000, "speaking_min_ms": 5000, "aec_warmup_s": 30}
 
 
 def load_audio(path) -> AudioConfig:
@@ -44,7 +46,7 @@ def load_audio(path) -> AudioConfig:
     if unknown:
         raise ValueError(f"{path}: unknown [audio] keys {unknown}")
     for key, value in table.items():
-        if key in ("smooth", "half_duplex"):
+        if key in ("smooth", "half_duplex", "aec"):
             if not isinstance(value, bool):
                 raise ValueError(f"{path}: audio.{key} must be true or false")
         elif isinstance(value, bool) or not isinstance(value, (int, float)):

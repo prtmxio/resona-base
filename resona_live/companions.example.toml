@@ -25,3 +25,5 @@ personality = "You are dry and concise. Keep replies to a sentence or two."
 # speaking_min_ms = 0
 # smooth = false
 # half_duplex = false
+# aec = false          # load PipeWire/Pulse module-echo-cancel (webrtc) for the session; --aec overrides
+# aec_warmup_s = 3     # seconds of warm-up audio before "ready" so the canceller adapts (0 = off, needs aec)

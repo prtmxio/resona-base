@@ -6,6 +6,7 @@ import os
 import random
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -20,6 +21,7 @@ from run_leak import mic_signal, output_blocks, real_reply, synthetic_reply, use
 
 from resona_live.app import DEFAULT_COMPANIONS
 
+from resona_live.aec import AecError, AecSession
 from resona_live.audio import select_audio_device
 from resona_live.frames import MIC_SR, TTS_SR, Control, Interrupt, Transcript, TTSAudio, TurnEnd
 from resona_live.pipeline import Pipeline
@@ -1111,6 +1113,7 @@ def main() -> None:
     parser.add_argument("--write", action="store_true", help="with --calibrate-echo: write echo_k into the [audio] table of --companions")
     parser.add_argument("--reply", type=Path, help="with --calibrate-echo: .npy of a 24 kHz float32 reply (default data/leak/reply.npy, rendered once if missing)")
     parser.add_argument("--companions", type=Path, default=DEFAULT_COMPANIONS, help="with --write: companions.toml to update")
+    parser.add_argument("--aec", action="store_true", help="load module-echo-cancel (webrtc) for the run and restore afterwards (real device only; modes that inject the mic from clips do not measure cancellation)")
     parser.add_argument("--false-trigger", action="store_true")
     parser.add_argument("--replies", type=int, default=30)
     parser.add_argument("--seed", type=int, default=7)
@@ -1123,10 +1126,21 @@ def main() -> None:
         parser.error("--fake works with --trials, --auto-trials, --false-trigger or --calibrate-echo only")
     if args.write and not args.calibrate_echo:
         parser.error("--write needs --calibrate-echo")
+    if args.aec and args.fake:
+        parser.error("--aec needs the real device, not --fake")
 
     rng = random.Random(args.seed)
     result: dict = {}
+    session = AecSession() if args.aec else None
+    if session:
+        signal.signal(signal.SIGTERM, lambda signum, frame: sys.exit(143))
     try:
+        if session:
+            refuse_if_busy()
+            try:
+                print(f"aec: on ({session.start()})", flush=True)
+            except AecError as e:
+                sys.exit(f"aec failed: {e}")
         if args.calibrate_echo:
             calibrate_echo(args)
         elif args.calibrate:
@@ -1145,6 +1159,8 @@ def main() -> None:
             warmup(fns, profile)
             asyncio.run(run_device(args, rng, fns, profile, device, result, clips))
     finally:
+        if session:
+            session.stop()
         if args.out and result:
             out = RESULTS_DIR / args.out
             out.parent.mkdir(parents=True, exist_ok=True)
