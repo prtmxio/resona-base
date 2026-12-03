@@ -111,12 +111,12 @@ class Rig:
         self.gate = asyncio.Event()
         self.gate.set()
         pools = make_pools("separate")
-        self.mic = MicSource(self.gate, device=device)
+        self.spk = SimSpeaker(self.gate) if fake else Speaker(self.gate, device=device)
+        self.mic = MicSource(self.gate, device=device, level=self.spk.level)
         self.turn = Turn(pools["turn"], fns["turn"], gate=self.gate)
         self.asr = ASR(pools["asr"], fns["asr"])
         self.llm = LLM(pools["llm"], fns["llm"], **({"target_chars": 10, "min_words": 2} if fake else {}))
         self.tts = TTS(pools["tts"], profile, "en-us", fn=fns["tts"])
-        self.spk = SimSpeaker(self.gate) if fake else Speaker(self.gate, device=device)
         self.pipe = Pipeline(self.mic, self.turn, self.asr, self.llm, self.tts, self.spk)
         self.events, self.audio_in, self.reply_ends = [], [], []
         self.turn_ends, self.transcripts, self.calls, self.replies = [], [], [], []
