@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
-from resona_live.frames import AudioIn, Control, Interrupt, LLMText, SpeechPause, Transcript, TTSAudio, TurnEnd
+from resona_live.frames import MIC_SR, AudioIn, Control, Interrupt, LLMText, SpeechPause, Transcript, TTSAudio, TurnEnd
 from resona_live.pipeline import Pipeline, Processor
 from resona_live.processors.asr import ASR
 from resona_live.processors.llm import LLM
@@ -872,3 +872,41 @@ def test_asr_no_speech_is_not_retried_and_stays_empty():
 def test_asr_long_clip_and_missing_prompt_are_not_retried():
     assert asr_calls(["hello there", "x"], n=3 * 16000)[0] == [None]
     assert asr_calls(["so", "stop"], retry_prompt=None)[0] == [None]
+
+
+def test_asr_hinglish_uses_hindi_small_with_prompt():
+    from resona_live.processors.asr import HINGLISH_MODEL, HINGLISH_PROMPT
+
+    calls = []
+
+    def fn(samples, sr, language=None, initial_prompt=None, model=None, temperature=None):
+        calls.append((language, initial_prompt, model))
+        return "bhai ek kahani suna do"
+
+    asr = ASR(ThreadPoolExecutor(1), fn)
+    asr.hinglish = True
+    text = asyncio.run(asr._transcribe(np.zeros(MIC_SR, dtype=np.float32)))
+    assert text == "bhai ek kahani suna do"
+    assert calls == [("hi", HINGLISH_PROMPT, HINGLISH_MODEL)]
+
+
+def test_asr_hinglish_falls_back_to_english_on_other_script():
+    calls = []
+
+    def fn(samples, sr, language=None, initial_prompt=None, model=None, temperature=None):
+        calls.append((language, model))
+        return "ॐ" if language == "hi" else "Bye."
+
+    asr = ASR(ThreadPoolExecutor(1), fn)
+    asr.hinglish = True
+    assert asyncio.run(asr._transcribe(np.zeros(MIC_SR, dtype=np.float32))) == "Bye."
+    assert calls == [("hi", "small"), (None, None)]
+
+
+def test_asr_hinglish_falls_back_on_punctuation_only():
+    def fn(samples, sr, language=None, initial_prompt=None, model=None, temperature=None):
+        return "। ।" if language == "hi" else "Okay."
+
+    asr = ASR(ThreadPoolExecutor(1), fn)
+    asr.hinglish = True
+    assert asyncio.run(asr._transcribe(np.zeros(MIC_SR, dtype=np.float32))) == "Okay."

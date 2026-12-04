@@ -23,12 +23,12 @@ _ASR_LANGUAGE = os.environ.get("RESONA_ASR_LANGUAGE", "en")
 # shape for it. Empty by default; set e.g. RESONA_ASR_INITIAL_PROMPT="Svati, Resona".
 _ASR_INITIAL_PROMPT = os.environ.get("RESONA_ASR_INITIAL_PROMPT", "")
 
-_asr: WhisperModel | None = None
+_asrs: dict[str, WhisperModel] = {}
 
 
-def _get_asr() -> WhisperModel:
-    global _asr
-    if _asr is None:
+def _get_asr(model: str | None = None) -> WhisperModel:
+    name = model or _ASR_MODEL
+    if name not in _asrs:
         # CPU, not CUDA: ASR, the LLM, and the TTS backbone are all
         # GPU-resident singletons once M4's harness is running, and together
         # they overrun the RTX 2050's ~3.68GiB usable VRAM (confirmed via
@@ -36,8 +36,8 @@ def _get_asr() -> WhisperModel:
         # Same constraint that already put NeuCodec on CPU in tts.py.
         # int8 is CTranslate2's primary CPU quant path anyway, not just a
         # GPU speed trick, so this costs little.
-        _asr = WhisperModel(_ASR_MODEL, device="cpu", compute_type="int8")
-    return _asr
+        _asrs[name] = WhisperModel(name, device="cpu", compute_type="int8")
+    return _asrs[name]
 
 
 def _resolve_language(language: str | None) -> str | None:
@@ -45,18 +45,23 @@ def _resolve_language(language: str | None) -> str | None:
     return None if language == "auto" else language
 
 
-def transcribe(audio: np.ndarray, sr: int, language: str | None = None, initial_prompt: str | None = None) -> str:
-    model = _get_asr()
+def transcribe(
+    audio: np.ndarray, sr: int, language: str | None = None, initial_prompt: str | None = None, model: str | None = None,
+    temperature: float | None = None,
+) -> str:
+    whisper = _get_asr(model)
     audio = to_mono_16k(audio, sr)
     # condition_on_previous_text=False: distilled decoders (e.g. distil-large-v3)
     # are prone to repetition/hallucination when primed with prior-segment text;
     # our clips are short standalone turns, so cross-segment conditioning buys
     # nothing anyway.
-    segments, _info = model.transcribe(
+    segments, _info = whisper.transcribe(
         audio,
         language=_resolve_language(language),
         vad_filter=True,
         condition_on_previous_text=False,
         initial_prompt=initial_prompt or _ASR_INITIAL_PROMPT or None,
+        # a fixed temperature turns off Whisper's re-decode ladder, which took about 15 s on one noisy Hindi clip
+        **({} if temperature is None else {"temperature": temperature}),
     )
     return " ".join(segment.text.strip() for segment in segments).strip()

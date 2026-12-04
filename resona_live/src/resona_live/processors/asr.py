@@ -10,6 +10,15 @@ from resona_live.processors.turn import tail_is_quiet
 
 SHORT_S = 2.0
 RETRY_PROMPT = "Stop. Wait. Hold on. No."
+HINGLISH_MODEL = "small"
+# on a live run's 32 clips, base+English turned "bhai ek kahani suna do" into "by a Kanye Sonata"; small forced to Hindi
+# with a romanized example prompt was mostly closer, but sometimes answered in another script or only punctuation
+HINGLISH_PROMPT = "Arre yaar, aaj ka din kaisa tha? Haan, main theek hoon, tum batao kya chal raha hai? Mujhe ek kahani suna do."
+
+
+def unusable(text: str) -> bool:
+    # non-empty text with other-script letters, or with no Latin letter at all (a lone danda)
+    return bool(text) and (any(c.isalpha() and ord(c) > 0x24F for c in text) or not any(c.isascii() and c.isalpha() for c in text))
 
 
 def _default_fn():
@@ -23,16 +32,24 @@ class ASR(Processor):
                  early: bool = False, retry_prompt: str | None = None):
         super().__init__(maxsize)
         self.pool = pool
+        self.default_fn = fn is None
         self.fn = fn or _default_fn()
         self.language = language
         self.early = early
         self.retry_prompt = retry_prompt
+        self.hinglish = False
         self.carry = ""
         self.spec: tuple[int, int, str] | None = None
         self.spec_hits = self.spec_misses = self.spec_skipped = 0
 
     async def _transcribe(self, samples) -> str:
         loop = asyncio.get_running_loop()
+        if self.hinglish:
+            call = functools.partial(self.fn, samples, MIC_SR, "hi", initial_prompt=HINGLISH_PROMPT,
+                                     model=HINGLISH_MODEL, temperature=0.0)
+            text = (await loop.run_in_executor(self.pool, call)).strip()
+            if not unusable(text):
+                return text
         text = (await loop.run_in_executor(self.pool, functools.partial(self.fn, samples, MIC_SR, self.language))).strip()
         # measured: a lone "stop" is misheard about half the time ("so", "go"); a command-word prompt fixes most, but it
         # invents words on noise, so it only re-runs short clips the plain pass already found speech in

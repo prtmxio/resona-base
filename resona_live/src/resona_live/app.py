@@ -21,7 +21,7 @@ from resona_live.audio import select_audio_device
 from resona_live.companions import AudioConfig, load_audio, load_companions
 from resona_live.frames import MIC_SR, TTS_SR, Control, Interrupt, LLMText, Transcript, TTSAudio, TurnEnd
 from resona_live.pipeline import Pipeline
-from resona_live.processors.asr import ASR, RETRY_PROMPT
+from resona_live.processors.asr import ASR, HINGLISH_MODEL, RETRY_PROMPT
 from resona_live.processors.llm import LLM
 from resona_live.processors.mic import FRAME, MIN_FRAMES, SPEECH_RMS, MicSource
 from resona_live.processors.speaker import Speaker
@@ -57,6 +57,7 @@ class App:
         )
         self.turn = Turn(pools["turn"], fns.get("turn"), gate=self.gate)
         self.asr = ASR(pools["asr"], fns.get("asr"), retry_prompt=None if "asr" in fns else RETRY_PROMPT)
+        self.asr.hinglish = self.asr.default_fn and self.active.language == "hi-romanized"
         self.llm = LLM(pools["llm"], fns.get("llm"))
         base = self.llm.fn
         # runs on the loop thread at reply start: persona prepended and history capped on a copy
@@ -102,6 +103,7 @@ class App:
         # idle means no live reply; a stray heard report for the old reply_turn must not pop the new list
         self.llm.reply_turn, self.llm.reply, self.llm.unheard = None, [], False
         self.asr.carry = ""
+        self.asr.hinglish = self.asr.default_fn and c.language == "hi-romanized"
         print(f"-> now talking to {c.name} ({c.language})", flush=True)
         return True
 
@@ -156,6 +158,8 @@ async def warmup(app: App) -> None:
         ("asr", app.asr.pool, lambda: app.asr.fn(zeros, MIC_SR, None)),
         ("llm", app.llm.pool, llm),
     ]
+    if any(c.language == "hi-romanized" for c in app.companions) and app.asr.default_fn:
+        steps.append(("asr hinglish", app.asr.pool, lambda: app.asr.fn(zeros, MIC_SR, "hi", model=HINGLISH_MODEL, temperature=0.0)))
     first_per_language: dict[str, object] = {}
     for c in app.companions:
         first_per_language.setdefault(c.language, c)
