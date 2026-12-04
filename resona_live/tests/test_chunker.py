@@ -54,3 +54,17 @@ def test_join_invariant():
 def test_empty():
     assert chunk("", 10) == []
     assert chunk("   \n ", 10) == []
+
+
+def test_long_run_on_without_punctuation_is_cut_on_words():
+    s = " ".join(["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"] * 10)
+    out = chunk(s, 80)
+    assert len(out) > 3
+    assert " ".join(out) == s
+    assert all(len(o.split()) >= 6 for o in out)
+    assert max(len(o) for o in out) < 120
+
+
+def test_under_max_chars_stays_whole():
+    s = " ".join(["word"] * 40)
+    assert len(s) <= 240 and chunk(s, 80) == [s]
