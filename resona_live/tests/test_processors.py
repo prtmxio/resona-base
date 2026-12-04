@@ -259,10 +259,10 @@ def test_trim_full_reply_keeps_all_sentences():
     assert llm.messages == before and len(before) == 2
 
 
-def test_trim_to_zero_removes_assistant_message():
+def test_trim_to_zero_keeps_a_cut_off_marker_not_the_reply():
     llm = replied()
     llm.on_system(Control(1, "heard", (0, 0)))
-    assert llm.messages == [{"role": "user", "content": "hi"}]
+    assert llm.messages == [{"role": "user", "content": "hi"}, {"role": "assistant", "content": "(cut off)"}]
 
 
 def test_trim_to_one_of_three_keeps_first_sentence():
@@ -366,7 +366,8 @@ def test_no_adjacent_same_role_after_interrupt_then_transcript():
     llm.on_system(Interrupt(2))
     llm.on_system(Control(2, "heard", (1, 0)))
     asyncio.run(collect(llm, Transcript(2, "again")))
-    assert llm.messages[2]["content"] == "wait again"
+    assert [m["role"] for m in llm.messages[2:]] == ["user", "assistant", "user", "assistant"]
+    assert [m["content"] for m in llm.messages[2:5]] == ["wait", "(cut off)", "again"]
 
 
 def test_tts_concatenates_all_arrays():

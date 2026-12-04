@@ -78,6 +78,8 @@ POINTS = {"think": None, "early": (0.01, 0.05), "mid": (0.15, 0.21), "boundary":
 
 
 def heard_text(sentences: list[str], n: int) -> str:
+    if n == 0:
+        return CUT_OFF.strip()
     text = " ".join(sentences[:n])
     return text if n >= len(sentences) else text + CUT_OFF
 
@@ -379,7 +381,7 @@ async def judge_trial(rig: Rig, kind: str, m: dict, f0: int, cue_task, cuts: lis
     else:
         want = heard_text(rig.replies[m["calls"]], heard or 0)
         last = calls[1]
-        tail_ok = last[-2] == {"role": "assistant", "content": want} if heard else len(last) == 1
+        tail_ok = last[-2] == {"role": "assistant", "content": want} if heard is not None else len(last) == 1
         alternate = all(a["role"] != b["role"] for msgs in (last, rig.llm.messages) for a, b in zip(msgs, msgs[1:]))
         if not tail_ok:
             reasons.append(f"history before new user turn is {last[:-1]!r}, expected assistant {want!r}")
@@ -522,7 +524,7 @@ async def judge_auto(rig: Rig, kind: str, m: dict, f0: int, cue_task, cuts: list
     after = [msgs for t, k, msgs in snaps if k == want_kind and t >= since][:1]
     if after:
         user = {"role": "user", "content": PROMPT}
-        want = [user, {"role": "assistant", "content": heard_text(rig.replies[m["calls"]], heard)}] if heard else [user]
+        want = [user, {"role": "assistant", "content": heard_text(rig.replies[m["calls"]], heard)}] if heard is not None else [user]
         if after[0] != want:
             reasons.append(f"history after cut roles {[x['role'] for x in after[0]]} expected {[x['role'] for x in want]}, "
                            f"content equal {[a == b for a, b in zip(after[0], want)]}")
@@ -540,7 +542,7 @@ async def judge_auto(rig: Rig, kind: str, m: dict, f0: int, cue_task, cuts: list
     elif len(rig.calls) - m["calls"] >= 2:
         last = rig.calls[m["calls"] + 1]
         user = {"role": "user", "content": PROMPT}
-        if heard:
+        if heard is not None:
             want = [user, {"role": "assistant", "content": heard_text(rig.replies[m["calls"]], heard)}, {"role": "user", "content": texts[0]}]
         else:
             want = [{"role": "user", "content": f"{PROMPT} {texts[0]}"}]

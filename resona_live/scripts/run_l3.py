@@ -115,6 +115,7 @@ def check_messages(calls: list[dict], companions: list, texts: list[str]) -> lis
         else:
             h, sentences = prev
             options = [[*h, assistant(" ".join(sentences[:n]) + ("" if n == len(sentences) else CUT_OFF)), user(text)] for n in range(1, len(sentences) + 1)]
+            options.append([*h, assistant(CUT_OFF.strip()), user(text)])
             options.append([*h[:-1], user(f"{h[-1]['content']} {text}")])
         match = next((o for o in options if norm(cap(o)) == norm(call["messages"][2:])), None)
         if match is None:

@@ -47,7 +47,7 @@ def user(text):
 
 def assistant(n):
     text = " ".join(REPLY[:n])
-    return {"role": "assistant", "content": text if n == len(REPLY) else f"{text} (cut off)"}
+    return {"role": "assistant", "content": text if n == len(REPLY) else f"{text} (cut off)" if n else "(cut off)"}
 
 
 def trial(kind: str, rng: random.Random, fast: bool = False) -> dict:
@@ -177,7 +177,7 @@ def check(kind: str, r: dict) -> None:
     else:
         assert len(heard) == 1 and heard[0][0] == 1 and heard[0][1] in POINTS[kind][2]
         h = heard[0][1]
-        assert r["calls"][-1] == ([user("u0 u1")] if h == 0 else [user("u0"), assistant(h), user("u1")])
+        assert r["calls"][-1] == [user("u0"), assistant(h), user("u1")]
     for c in r["calls"]:
         assert all(a["role"] != b["role"] for a, b in zip(c, c[1:]))
     text = "u0 u1" if kind == "asr" else "u1"

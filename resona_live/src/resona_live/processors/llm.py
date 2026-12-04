@@ -50,9 +50,14 @@ class LLM(Processor):
             self.unheard = False
             if self.messages and self.messages[-1]["role"] == "assistant":
                 self.messages.pop()
-            if n > 0:
-                text = " ".join(self.reply[:n])
-                self.messages.append({"role": "assistant", "content": text + CUT_OFF if n < len(self.reply) else text})
+            # a reply that began playing but was heard 0 sentences stays as a bare marker: merging the next user turn
+            # into the previous one made the model keep answering the oldest topic (measured 0/3 vs 3/3)
+            text = " ".join(self.reply[:n])
+            if n == 0:
+                text = CUT_OFF.strip()
+            elif n < len(self.reply):
+                text += CUT_OFF
+            self.messages.append({"role": "assistant", "content": text})
 
     async def process(self, frame):
         if isinstance(frame, Control):
