@@ -18,7 +18,7 @@ def fake_load(path):
 def profiles(tmp_path):
     d = tmp_path / "profiles"
     d.mkdir()
-    for n in ("jo", "dave"):
+    for n in ("jo", "dave", "aarav"):
         (d / f"{n}.pt").write_bytes(b"")
     return d
 
@@ -35,7 +35,7 @@ def entry(name="Jo", profile="jo", language="en-us", personality="hi"):
 
 def test_example_parses(profiles):
     cs = load_companions(EXAMPLE, fake_load, profiles)
-    assert [c.name for c in cs] == ["Jo", "Dave"]
+    assert [c.name for c in cs] == ["Jo", "Dave", "Aarav"]
     assert cs[0].profile.path == profiles / "jo.pt"
 
 
@@ -57,7 +57,7 @@ def test_bad_language(profiles, tmp_path):
 def test_missing_profile_lists_existing(profiles, tmp_path):
     with pytest.raises(ValueError) as e:
         load_companions(write(tmp_path, entry(profile="nope")), fake_load, profiles)
-    assert str(e.value) == f"Jo: profile 'nope' not found in {profiles}; available: ['dave', 'jo']"
+    assert str(e.value) == f"Jo: profile 'nope' not found in {profiles}; available: ['aarav', 'dave', 'jo']"
 
 
 def test_long_personality(profiles, tmp_path):

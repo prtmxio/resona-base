@@ -16,6 +16,13 @@ profile = "dave"
 language = "en-us"
 personality = "You are dry and concise. Keep replies to a sentence or two."
 
+[[companion]]
+name = "Aarav"
+profile = "aarav"
+# a profile enrolled with ref_language "hi-romanized" speaks the Hinglish phonemizer
+language = "hi-romanized"
+personality = "You speak Hinglish: casual Hindi and English mixed the way friends talk, written only in the Roman alphabet, for example 'Arre yaar, aaj ka din kaisa tha?'. Never use Devanagari script. Keep replies to one to three short sentences."
+
 # Optional echo handling for a reply that leaks from the headphones into the mic. All keys are optional.
 # echo_k unset = threshold stays at the speech floor (tail guard only); set it from calibration (--echo-k overrides).
 # [audio]
