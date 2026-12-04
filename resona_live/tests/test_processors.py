@@ -840,3 +840,34 @@ def test_llm_strips_cut_off_marker_the_model_echoes():
     out = asyncio.run(collect(llm, Transcript(0, "hi")))
     assert [f.text for f in out if isinstance(f, LLMText)] == ["Sure thing.", "Done."]
     assert llm.messages[-1]["content"] == "Sure thing. Done."
+
+
+def asr_calls(texts, retry_prompt="p", n=8000):
+    calls = []
+
+    def fn(samples, sr, language, initial_prompt=None):
+        calls.append(initial_prompt)
+        return texts[initial_prompt is not None]
+
+    asr = ASR(pool(), fn, retry_prompt=retry_prompt)
+    out = asyncio.run(collect(asr, TurnEnd(0, np.ones(n, np.float32))))
+    return calls, [f.text for f in out if isinstance(f, Transcript)]
+
+
+def test_asr_short_clip_with_speech_is_retried_with_prompt_and_uses_it():
+    calls, texts = asr_calls(["so", "stop"])
+    assert calls == [None, "p"] and texts == ["stop"]
+
+
+def test_asr_retry_empty_keeps_first_text():
+    assert asr_calls(["so", ""])[1] == ["so"]
+
+
+def test_asr_no_speech_is_not_retried_and_stays_empty():
+    calls, texts = asr_calls(["", "no no no"])
+    assert calls == [None] and texts == []
+
+
+def test_asr_long_clip_and_missing_prompt_are_not_retried():
+    assert asr_calls(["hello there", "x"], n=3 * 16000)[0] == [None]
+    assert asr_calls(["so", "stop"], retry_prompt=None)[0] == [None]

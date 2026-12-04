@@ -45,7 +45,7 @@ def _resolve_language(language: str | None) -> str | None:
     return None if language == "auto" else language
 
 
-def transcribe(audio: np.ndarray, sr: int, language: str | None = None) -> str:
+def transcribe(audio: np.ndarray, sr: int, language: str | None = None, initial_prompt: str | None = None) -> str:
     model = _get_asr()
     audio = to_mono_16k(audio, sr)
     # condition_on_previous_text=False: distilled decoders (e.g. distil-large-v3)
@@ -57,6 +57,6 @@ def transcribe(audio: np.ndarray, sr: int, language: str | None = None) -> str:
         language=_resolve_language(language),
         vad_filter=True,
         condition_on_previous_text=False,
-        initial_prompt=_ASR_INITIAL_PROMPT or None,
+        initial_prompt=initial_prompt or _ASR_INITIAL_PROMPT or None,
     )
     return " ".join(segment.text.strip() for segment in segments).strip()

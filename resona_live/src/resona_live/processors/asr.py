@@ -8,6 +8,10 @@ from resona_live.processors.source import BLOCK
 from resona_live.processors.turn import tail_is_quiet
 
 
+SHORT_S = 2.0
+RETRY_PROMPT = "Stop. Wait. Hold on. No."
+
+
 def _default_fn():
     from resona_base import transcribe
 
@@ -16,19 +20,26 @@ def _default_fn():
 
 class ASR(Processor):
     def __init__(self, pool: ThreadPoolExecutor, fn=None, language: str | None = None, maxsize: int = 2,
-                 early: bool = False):
+                 early: bool = False, retry_prompt: str | None = None):
         super().__init__(maxsize)
         self.pool = pool
         self.fn = fn or _default_fn()
         self.language = language
         self.early = early
+        self.retry_prompt = retry_prompt
         self.carry = ""
         self.spec: tuple[int, int, str] | None = None
         self.spec_hits = self.spec_misses = self.spec_skipped = 0
 
     async def _transcribe(self, samples) -> str:
-        call = functools.partial(self.fn, samples, MIC_SR, self.language)
-        return (await asyncio.get_running_loop().run_in_executor(self.pool, call)).strip()
+        loop = asyncio.get_running_loop()
+        text = (await loop.run_in_executor(self.pool, functools.partial(self.fn, samples, MIC_SR, self.language))).strip()
+        # measured: a lone "stop" is misheard about half the time ("so", "go"); a command-word prompt fixes most, but it
+        # invents words on noise, so it only re-runs short clips the plain pass already found speech in
+        if text and self.retry_prompt and len(samples) < SHORT_S * MIC_SR:
+            call = functools.partial(self.fn, samples, MIC_SR, self.language, initial_prompt=self.retry_prompt)
+            text = (await loop.run_in_executor(self.pool, call)).strip() or text
+        return text
 
     async def process(self, frame):
         if self.spec and self.spec[0] != frame.turn:

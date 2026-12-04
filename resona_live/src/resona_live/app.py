@@ -21,7 +21,7 @@ from resona_live.audio import select_audio_device
 from resona_live.companions import AudioConfig, load_audio, load_companions
 from resona_live.frames import MIC_SR, TTS_SR, Control, Interrupt, LLMText, Transcript, TTSAudio, TurnEnd
 from resona_live.pipeline import Pipeline
-from resona_live.processors.asr import ASR
+from resona_live.processors.asr import ASR, RETRY_PROMPT
 from resona_live.processors.llm import LLM
 from resona_live.processors.mic import FRAME, MIN_FRAMES, SPEECH_RMS, MicSource
 from resona_live.processors.speaker import Speaker
@@ -56,7 +56,7 @@ class App:
             smooth=audio.smooth, speaking_min_frames=max(MIN_FRAMES, min_frames), ref_window_s=audio.ref_window_ms / 1000,
         )
         self.turn = Turn(pools["turn"], fns.get("turn"), gate=self.gate)
-        self.asr = ASR(pools["asr"], fns.get("asr"))
+        self.asr = ASR(pools["asr"], fns.get("asr"), retry_prompt=None if "asr" in fns else RETRY_PROMPT)
         self.llm = LLM(pools["llm"], fns.get("llm"))
         base = self.llm.fn
         # runs on the loop thread at reply start: persona prepended and history capped on a copy
