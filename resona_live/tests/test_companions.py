@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from resona_live.companions import AudioConfig, Companion, cap, load_audio, load_companions
+from resona_live.companions import RULES, AudioConfig, Companion, cap, load_audio, load_companions
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "companions.example.toml"
 
@@ -182,7 +182,7 @@ def test_persona_not_counted_or_dropped():
     c = Companion("Jo", None, "en-us", "p" * 700)
     p = c.prompt(pairs(1, 10))
     assert len(p) == 4
-    assert p[0]["content"].endswith("p" * 700)
+    assert p[0]["content"].endswith(f"{'p' * 700} {RULES}")
     p = c.prompt([{"role": "user", "content": "x" * 7000}])
     assert len(p) == 3 and len(p[2]["content"]) == 6000
 

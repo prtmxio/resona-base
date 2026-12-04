@@ -6,6 +6,9 @@ from resona_live.frames import Control, Interrupt, LLMText, Transcript
 from resona_live.pipeline import Processor
 
 
+CUT_OFF = " (cut off)"
+
+
 def _default_fn():
     from resona_base import generate
 
@@ -48,7 +51,8 @@ class LLM(Processor):
             if self.messages and self.messages[-1]["role"] == "assistant":
                 self.messages.pop()
             if n > 0:
-                self.messages.append({"role": "assistant", "content": " ".join(self.reply[:n])})
+                text = " ".join(self.reply[:n])
+                self.messages.append({"role": "assistant", "content": text + CUT_OFF if n < len(self.reply) else text})
 
     async def process(self, frame):
         if isinstance(frame, Control):
@@ -67,6 +71,9 @@ class LLM(Processor):
             s = await loop.run_in_executor(self.pool, next, gen, None)
             if s is None or self.turn > frame.turn:
                 break
+            s = " ".join(s.replace(CUT_OFF.strip(), "").split())
+            if not s:
+                continue
             self.reply.append(s)
             pieces = chunker.chunk(s, self.target_chars, self.min_words) if self.chunk else [s]
             for piece in pieces:

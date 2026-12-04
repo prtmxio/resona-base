@@ -17,7 +17,7 @@ import numpy as np
 from resona_live.aec import AecError, AecSession
 from resona_live.audio import select_audio_device
 from resona_live.companions import AudioConfig, load_audio, load_companions
-from resona_live.frames import MIC_SR, TTS_SR, Control, LLMText, Transcript, TTSAudio
+from resona_live.frames import MIC_SR, TTS_SR, Control, Interrupt, LLMText, Transcript, TTSAudio
 from resona_live.pipeline import Pipeline
 from resona_live.processors.asr import ASR
 from resona_live.processors.llm import LLM
@@ -275,11 +275,27 @@ async def aec_warmup(app: App) -> None:
         app.mic.half_duplex = half_duplex
 
 
+def _debug(app: App) -> None:
+    broadcast = app.pipe.broadcast
+
+    def traced(frame):
+        if isinstance(frame, Interrupt):
+            print(f"[debug] interrupt turn {frame.turn}: mic fired while the app was busy", flush=True)
+        elif isinstance(frame, Control) and frame.name == "heard":
+            print(f"[debug] heard {frame.value[1]} sentence(s) of reply {frame.value[0]}", flush=True)
+        broadcast(frame)
+
+    app.mic.broadcast = app.spk.report = traced
+    app.tts.log = lambda msg: print(f"[debug] {msg}", flush=True)
+
+
 async def _session(app: App, stdin, live_mic: bool) -> None:
     loop = asyncio.get_running_loop()
     await warmup(app)
     _tap(app.asr, lambda f: print(f"you: {f.text}", flush=True) if isinstance(f, Transcript) else None)
     _tap(app.llm, lambda f: print(f"{app.active.name}: {f.text}", flush=True) if isinstance(f, LLMText) else None)
+    if getattr(app, "debug", False):
+        _debug(app)
     task = asyncio.create_task(app.run())
     try:
         deadline = time.perf_counter() + READY_TIMEOUT_S
@@ -335,6 +351,7 @@ def _run(args, fns=None, speaker=None, live_mic=True, stdin=None, aec_session=No
         if live_mic:
             noise_check(device)
         app = App(companions, fns=fns, device=device, speaker=speaker, live_mic=live_mic, audio=audio)
+        app.debug = getattr(args, "debug", False)
         asyncio.run(_session(app, stdin or sys.stdin, live_mic))
     finally:
         if session is not None:
@@ -381,6 +398,7 @@ def main(argv=None) -> None:
     parser.add_argument("--half-duplex", action="store_true", help="ignore the mic while the reply plays (no barge-in)")
     parser.add_argument("--aec", action="store_true", help="load PipeWire/Pulse module-echo-cancel (webrtc) for the session; overrides [audio] aec")
     parser.add_argument("--aec-warmup", type=_non_negative, help="seconds of warm-up audio played before ready so the canceller adapts (0 = off)")
+    parser.add_argument("--debug", action="store_true", help="print interrupts, heard counts and TTS redraws/drops")
     args = parser.parse_args(argv)
     # SIGINT is handled by asyncio.run (KeyboardInterrupt); SIGTERM must also unwind through _run's finally so the aec module is unloaded
     signal.signal(signal.SIGTERM, lambda signum, frame: sys.exit(143))

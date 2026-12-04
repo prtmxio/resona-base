@@ -14,6 +14,7 @@ SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
 import run_l3  # noqa: E402
+from resona_live.companions import RULES  # noqa: E402
 
 
 def test_run_l3_fake_end_to_end(tmp_path):
@@ -43,7 +44,7 @@ def companions():
 
 
 def call(companion, name, history, sentences=("S1.", "S2.")):
-    pair = [run_l3.user(f"In this conversation you are {name}. {'Be kind.' if companion == 0 else 'Be terse.'}"), run_l3.assistant("Okay.")]
+    pair = [run_l3.user(f"In this conversation you are {name}. {'Be kind.' if companion == 0 else 'Be terse.'} {RULES}"), run_l3.assistant("Okay.")]
     return {"companion": companion, "messages": [*pair, *history], "sentences": list(sentences)}
 
 

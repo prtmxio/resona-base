@@ -23,8 +23,9 @@ from run_l2 import AUTO_TIMING, FAKE_AUTO_TIMING, REPLY, RESULTS_DIR, until, usa
 from resona_live.aec import AecError, AecSession
 from resona_live.app import ROOT, App, _guarded, refuse_if_busy, warmup
 from resona_live.audio import select_audio_device
-from resona_live.companions import cap, load_companions
+from resona_live.companions import RULES, cap, load_companions
 from resona_live.frames import MIC_SR, TTS_SR, Transcript, TTSAudio, TurnEnd
+from resona_live.processors.llm import CUT_OFF
 from resona_live.processors.mic import FRAME
 from resona_live.processors.speaker import SimSpeaker
 from resona_live.processors.tts import load_profile
@@ -105,7 +106,7 @@ def check_messages(calls: list[dict], companions: list, texts: list[str]) -> lis
         errors.append(f"{len(calls)} llm calls for {len(texts)} transcripts")
     for i, (call, text) in enumerate(zip(calls, texts)):
         c = companions[call["companion"]]
-        persona = [user(f"In this conversation you are {c.name}. {c.personality}".strip()), assistant("Okay.")]
+        persona = [user(f"In this conversation you are {c.name}. {c.personality} {RULES}".strip()), assistant("Okay.")]
         if call["messages"][:2] != persona:
             errors.append(f"call {i}: persona pair is not first")
         prev = hist.get(call["companion"])
@@ -113,7 +114,7 @@ def check_messages(calls: list[dict], companions: list, texts: list[str]) -> lis
             options = [[user(text)]]
         else:
             h, sentences = prev
-            options = [[*h, assistant(" ".join(sentences[:n])), user(text)] for n in range(1, len(sentences) + 1)]
+            options = [[*h, assistant(" ".join(sentences[:n]) + ("" if n == len(sentences) else CUT_OFF)), user(text)] for n in range(1, len(sentences) + 1)]
             options.append([*h[:-1], user(f"{h[-1]['content']} {text}")])
         match = next((o for o in options if norm(cap(o)) == norm(call["messages"][2:])), None)
         if match is None:

@@ -46,7 +46,8 @@ def user(text):
 
 
 def assistant(n):
-    return {"role": "assistant", "content": " ".join(REPLY[:n])}
+    text = " ".join(REPLY[:n])
+    return {"role": "assistant", "content": text if n == len(REPLY) else f"{text} (cut off)"}
 
 
 def trial(kind: str, rng: random.Random, fast: bool = False) -> dict:
@@ -281,4 +282,4 @@ def test_llm_interrupt_mid_generation_then_heard_keeps_first_n_sentences():
     run(pipe, feed, lambda: wait_for(lambda: closed))
     assert llm.messages == [user("hi")]
     llm.on_system(Control(1, "heard", (0, 1)))
-    assert llm.messages == [user("hi"), {"role": "assistant", "content": "first sentence is here."}]
+    assert llm.messages == [user("hi"), {"role": "assistant", "content": "first sentence is here. (cut off)"}]

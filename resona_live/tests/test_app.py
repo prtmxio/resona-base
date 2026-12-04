@@ -15,8 +15,8 @@ from test_processors import wait_for
 import resona_live.app as appmod
 from resona_live.app import App, noise_check, refuse_if_busy, warmup
 from resona_live.aec import AecError
-from resona_live.companions import AudioConfig, Companion
-from resona_live.frames import TTS_SR
+from resona_live.companions import RULES, AudioConfig, Companion
+from resona_live.frames import TTS_SR, Control, Interrupt
 from resona_live.processors.mic import FRAME
 from resona_live.processors.speaker import SimSpeaker
 
@@ -42,7 +42,7 @@ def assistant(text):
 
 
 def persona(c):
-    return [user(f"In this conversation you are {c.name}. {c.personality}"), assistant("Okay.")]
+    return [user(f"In this conversation you are {c.name}. {c.personality} {RULES}"), assistant("Okay.")]
 
 
 class Rig:
@@ -172,7 +172,7 @@ def test_switch_survives_barge_in_and_trims_old_companion():
     assert len(a.messages) == 4
     assert a.messages[0] == user("u0")
     heard = a.messages[1]["content"]
-    assert heard in (" ".join(REPLY[:1]), " ".join(REPLY[:2]))
+    assert heard in (" ".join(REPLY[:1]) + " (cut off)", " ".join(REPLY[:2]) + " (cut off)")
     assert a.messages[2:] == [user("u1"), assistant(ONE[0])]
     assert r.calls[1] == [*persona(a), *a.messages[:3]]
 
@@ -839,3 +839,16 @@ def test_signal_unloads_aec_and_exits_with_the_signal_code(startup, tmp_path, si
     finally:
         watchdog.cancel()
         proc.kill()
+
+
+def test_debug_traces_interrupt_heard_and_tts_log_and_still_forwards(capsys):
+    got = []
+    app = SimpleNamespace(pipe=SimpleNamespace(broadcast=got.append), mic=SimpleNamespace(), spk=SimpleNamespace(), tts=SimpleNamespace())
+    appmod._debug(app)
+    app.mic.broadcast(Interrupt(3))
+    app.spk.report(Control(3, "heard", (2, 1)))
+    app.spk.report(Control(3, "sentence_end", (3, 1)))
+    app.tts.log("tts dropped a sentence")
+    out = capsys.readouterr().out
+    assert "interrupt turn 3" in out and "heard 1 sentence(s) of reply 2" in out and "tts dropped a sentence" in out
+    assert "sentence_end" not in out and len(got) == 3

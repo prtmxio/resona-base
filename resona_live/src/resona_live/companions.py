@@ -12,6 +12,15 @@ LANGUAGES = ("en-us", "hi-romanized")
 RESERVED_NAMES = ("quit", "exit", "q")
 
 
+RULES = (
+    "Rule: the one to three sentence limit does not apply when the user asks for something long, "
+    "such as reciting a recipe, a story, a list or counting. Then start right away, without asking "
+    "questions, and give all of it in many sentences, every item written out, never 'and so on'. If the user changes the request, drop the old one "
+    "and do the new one. If the user says stop or forget it, answer in a few words and let it go. "
+    "Never write markdown or stage directions."
+)
+
+
 def cap(history: list[dict], limit: int = HISTORY_CHARS) -> list[dict]:
     view = list(history)
     # a 2-message history stays over the limit (only a lone message is truncated); unreachable at call time
@@ -66,7 +75,7 @@ class Companion:
 
     def prompt(self, history: list[dict]) -> list[dict]:
         persona = [
-            {"role": "user", "content": f"In this conversation you are {self.name}. {self.personality}".strip()},
+            {"role": "user", "content": f"In this conversation you are {self.name}. {self.personality} {RULES}".strip()},
             {"role": "assistant", "content": "Okay."},
         ]
         return [*persona, *cap(history)]

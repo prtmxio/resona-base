@@ -268,7 +268,7 @@ def test_trim_to_zero_removes_assistant_message():
 def test_trim_to_one_of_three_keeps_first_sentence():
     llm = replied()
     llm.on_system(Control(1, "heard", (0, 1)))
-    assert llm.messages[-1] == {"role": "assistant", "content": "first sentence is here."}
+    assert llm.messages[-1] == {"role": "assistant", "content": "first sentence is here. (cut off)"}
     assert len(llm.messages) == 2
 
 
@@ -294,7 +294,7 @@ def test_interrupt_after_full_reply_without_heard_pops_it_then_heard_restores_n(
     llm.on_system(Interrupt(2))
     assert llm.messages == [user("hi")]
     llm.on_system(Control(2, "heard", (0, 2)))
-    assert llm.messages == [user("hi"), {"role": "assistant", "content": "first sentence is here. second sentence is here."}]
+    assert llm.messages == [user("hi"), {"role": "assistant", "content": "first sentence is here. second sentence is here. (cut off)"}]
     llm.on_system(Control(2, "heard", (0, 2)))
     assert len(llm.messages) == 2
 
@@ -809,3 +809,34 @@ def test_turn_fallback_ends_turn_after_quiet_when_model_says_unfinished():
 def test_turn_fallback_not_before_quiet_limit():
     speech, quiet = np.full(BLOCK, 0.3, np.float32), np.zeros(BLOCK, np.float32)
     assert feed_turn(Turn(pool(), lambda a, sr: False), [speech] * 6 + [quiet] * 8) == []
+
+
+def test_trim_silence_cuts_both_ends_keeps_interior_pause_and_pad():
+    from resona_live.processors.tts import KEEP_HEAD, KEEP_TAIL, trim_silence
+
+    sound = np.full(1000, 0.5, dtype=np.float32)
+    clip = np.concatenate([np.zeros(24_000, np.float32), sound, np.zeros(5000, np.float32), sound, np.zeros(3 * 24_000, np.float32)])
+    out = trim_silence(clip)
+    assert len(out) == KEEP_HEAD + 1000 + 5000 + 1000 + KEEP_TAIL
+    assert np.array_equal(out[KEEP_HEAD : KEEP_HEAD + 1000], sound)
+
+
+def test_trim_silence_short_pads_and_all_silent_unchanged():
+    from resona_live.processors.tts import trim_silence
+
+    quiet = np.zeros(100, np.float32)
+    assert trim_silence(quiet) is quiet
+    clip = np.concatenate([np.zeros(10, np.float32), np.full(10, 0.5, np.float32), np.zeros(100, np.float32)])
+    assert len(trim_silence(clip)) == 120
+
+
+def test_llm_strips_cut_off_marker_the_model_echoes():
+    def gen(messages):
+        yield "Sure (cut off) thing."
+        yield "(cut off)"
+        yield "Done."
+
+    llm = LLM(pool(), gen, chunk=False)
+    out = asyncio.run(collect(llm, Transcript(0, "hi")))
+    assert [f.text for f in out if isinstance(f, LLMText)] == ["Sure thing.", "Done."]
+    assert llm.messages[-1]["content"] == "Sure thing. Done."
