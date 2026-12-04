@@ -6,9 +6,11 @@ import os
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import traceback
+import wave
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -17,7 +19,7 @@ import numpy as np
 from resona_live.aec import AecError, AecSession
 from resona_live.audio import select_audio_device
 from resona_live.companions import AudioConfig, load_audio, load_companions
-from resona_live.frames import MIC_SR, TTS_SR, Control, Interrupt, LLMText, Transcript, TTSAudio
+from resona_live.frames import MIC_SR, TTS_SR, Control, Interrupt, LLMText, Transcript, TTSAudio, TurnEnd
 from resona_live.pipeline import Pipeline
 from resona_live.processors.asr import ASR
 from resona_live.processors.llm import LLM
@@ -275,6 +277,9 @@ async def aec_warmup(app: App) -> None:
         app.mic.half_duplex = half_duplex
 
 
+CLIP_DIR = Path(tempfile.gettempdir()) / "resona_debug_clips"
+
+
 def _debug(app: App) -> None:
     broadcast = app.pipe.broadcast
 
@@ -286,6 +291,23 @@ def _debug(app: App) -> None:
         broadcast(frame)
 
     app.mic.broadcast = app.spk.report = traced
+    CLIP_DIR.mkdir(parents=True, exist_ok=True)
+
+    def clip(frame):
+        if not isinstance(frame, TurnEnd):
+            return
+        x = frame.samples
+        rms = float(np.sqrt(np.mean(x**2))) if len(x) else 0.0
+        peak = float(np.abs(x).max()) if len(x) else 0.0
+        path = CLIP_DIR / f"turn{frame.turn:03d}.wav"
+        with wave.open(str(path), "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(MIC_SR)
+            w.writeframes((np.clip(x, -1, 1) * 32767).astype("<i2").tobytes())  # (N,) float32 -> (N,) int16 little-endian
+        print(f"[debug] clip turn {frame.turn}: {len(x) / MIC_SR:.1f} s rms {rms:.3f} peak {peak:.2f} -> {path}", flush=True)
+
+    _tap(app.turn, clip)
     app.tts.log = lambda msg: print(f"[debug] {msg}", flush=True)
 
 

@@ -16,7 +16,7 @@ import resona_live.app as appmod
 from resona_live.app import App, noise_check, refuse_if_busy, warmup
 from resona_live.aec import AecError
 from resona_live.companions import RULES, AudioConfig, Companion
-from resona_live.frames import TTS_SR, Control, Interrupt
+from resona_live.frames import TTS_SR, Control, Interrupt, TurnEnd
 from resona_live.processors.mic import FRAME
 from resona_live.processors.speaker import SimSpeaker
 
@@ -841,14 +841,24 @@ def test_signal_unloads_aec_and_exits_with_the_signal_code(startup, tmp_path, si
         proc.kill()
 
 
-def test_debug_traces_interrupt_heard_and_tts_log_and_still_forwards(capsys):
+def test_debug_traces_interrupt_heard_and_tts_log_and_saves_turn_clips(capsys, monkeypatch, tmp_path):
+    monkeypatch.setattr(appmod, "CLIP_DIR", tmp_path / "clips")
     got = []
-    app = SimpleNamespace(pipe=SimpleNamespace(broadcast=got.append), mic=SimpleNamespace(), spk=SimpleNamespace(), tts=SimpleNamespace())
+
+    class Turn:
+        async def push(self, frame):
+            got.append(frame)
+
+    app = SimpleNamespace(
+        pipe=SimpleNamespace(broadcast=got.append), mic=SimpleNamespace(), spk=SimpleNamespace(), tts=SimpleNamespace(), turn=Turn()
+    )
     appmod._debug(app)
     app.mic.broadcast(Interrupt(3))
     app.spk.report(Control(3, "heard", (2, 1)))
     app.spk.report(Control(3, "sentence_end", (3, 1)))
     app.tts.log("tts dropped a sentence")
+    asyncio.run(app.turn.push(TurnEnd(4, np.full(8000, 0.1, dtype=np.float32))))
     out = capsys.readouterr().out
     assert "interrupt turn 3" in out and "heard 1 sentence(s) of reply 2" in out and "tts dropped a sentence" in out
-    assert "sentence_end" not in out and len(got) == 3
+    assert "clip turn 4: 0.5 s rms 0.100" in out and (tmp_path / "clips" / "turn004.wav").is_file()
+    assert "sentence_end" not in out and len(got) == 4
