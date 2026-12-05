@@ -1,6 +1,8 @@
 import asyncio
 import functools
+import os
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 from resona_live.frames import MIC_SR, Control, SpeechPause, Transcript, TurnEnd
 from resona_live.pipeline import Processor
@@ -10,10 +12,20 @@ from resona_live.processors.turn import tail_is_quiet
 
 SHORT_S = 2.0
 RETRY_PROMPT = "Stop. Wait. Hold on. No."
-HINGLISH_MODEL = "small"
-# on a live run's 32 clips, base+English turned "bhai ek kahani suna do" into "by a Kanye Sonata"; small forced to Hindi
-# with a romanized example prompt was mostly closer, but sometimes answered in another script or only punctuation
+HINGLISH_DIR = Path(os.environ.get("RESONA_HINGLISH_ASR_PATH") or Path(__file__).parents[4] / "resona_base/models/asr_ct2/hinglish-Swift")
+# measured on 20 clips read by the user: a Hindi-to-romanized-Hinglish checkpoint (Oriserve Swift, converted to int8)
+# WER 0.48 at 0.37 s per clip vs 0.68 at ~1 s for whisper small + prompt (both on the user's voice, indicative only).
+# Without guards it looped on a quiet clip, hence no_repeat_ngram_size and max_new_tokens.
+HINGLISH_SWIFT = dict(model=str(HINGLISH_DIR), language="en", decode=dict(temperature=0.0, no_repeat_ngram_size=3, max_new_tokens=60))
 HINGLISH_PROMPT = "Arre yaar, aaj ka din kaisa tha? Haan, main theek hoon, tum batao kya chal raha hai? Mujhe ek kahani suna do."
+# fallback when the converted checkpoint is missing: small forced to Hindi was mostly closer than base+English but sometimes
+# answered in another script or only punctuation
+HINGLISH_SMALL = dict(model="small", language="hi", initial_prompt=HINGLISH_PROMPT, decode=dict(temperature=0.0))
+
+
+def hinglish_call(fn, samples):
+    kw = dict(HINGLISH_SWIFT if HINGLISH_DIR.is_dir() else HINGLISH_SMALL)
+    return fn(samples, MIC_SR, kw.pop("language"), **kw)
 
 
 def unusable(text: str) -> bool:
@@ -45,9 +57,7 @@ class ASR(Processor):
     async def _transcribe(self, samples) -> str:
         loop = asyncio.get_running_loop()
         if self.hinglish:
-            call = functools.partial(self.fn, samples, MIC_SR, "hi", initial_prompt=HINGLISH_PROMPT,
-                                     model=HINGLISH_MODEL, temperature=0.0)
-            text = (await loop.run_in_executor(self.pool, call)).strip()
+            text = (await loop.run_in_executor(self.pool, hinglish_call, self.fn, samples)).strip()
             if not unusable(text):
                 return text
         text = (await loop.run_in_executor(self.pool, functools.partial(self.fn, samples, MIC_SR, self.language))).strip()

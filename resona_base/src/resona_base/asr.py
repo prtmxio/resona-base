@@ -47,7 +47,7 @@ def _resolve_language(language: str | None) -> str | None:
 
 def transcribe(
     audio: np.ndarray, sr: int, language: str | None = None, initial_prompt: str | None = None, model: str | None = None,
-    temperature: float | None = None,
+    decode: dict | None = None,
 ) -> str:
     whisper = _get_asr(model)
     audio = to_mono_16k(audio, sr)
@@ -61,7 +61,7 @@ def transcribe(
         vad_filter=True,
         condition_on_previous_text=False,
         initial_prompt=initial_prompt or _ASR_INITIAL_PROMPT or None,
-        # a fixed temperature turns off Whisper's re-decode ladder, which took about 15 s on one noisy Hindi clip
-        **({} if temperature is None else {"temperature": temperature}),
+        # extra faster-whisper options, e.g. temperature=0.0 (turns off the re-decode ladder, ~15 s on one noisy clip)
+        **(decode or {}),
     )
     return " ".join(segment.text.strip() for segment in segments).strip()

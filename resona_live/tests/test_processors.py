@@ -874,38 +874,55 @@ def test_asr_long_clip_and_missing_prompt_are_not_retried():
     assert asr_calls(["so", "stop"], retry_prompt=None)[0] == [None]
 
 
-def test_asr_hinglish_uses_hindi_small_with_prompt():
-    from resona_live.processors.asr import HINGLISH_MODEL, HINGLISH_PROMPT
+def test_asr_hinglish_uses_swift_when_present(tmp_path, monkeypatch):
+    from resona_live.processors import asr as asrmod
 
+    monkeypatch.setattr(asrmod, "HINGLISH_DIR", tmp_path)
+    monkeypatch.setitem(asrmod.HINGLISH_SWIFT, "model", str(tmp_path))
     calls = []
 
-    def fn(samples, sr, language=None, initial_prompt=None, model=None, temperature=None):
-        calls.append((language, initial_prompt, model))
+    def fn(samples, sr, language=None, initial_prompt=None, model=None, decode=None):
+        calls.append((language, initial_prompt, model, decode))
         return "bhai ek kahani suna do"
 
     asr = ASR(ThreadPoolExecutor(1), fn)
     asr.hinglish = True
-    text = asyncio.run(asr._transcribe(np.zeros(MIC_SR, dtype=np.float32)))
-    assert text == "bhai ek kahani suna do"
-    assert calls == [("hi", HINGLISH_PROMPT, HINGLISH_MODEL)]
+    assert asyncio.run(asr._transcribe(np.zeros(MIC_SR, dtype=np.float32))) == "bhai ek kahani suna do"
+    assert calls == [("en", None, str(tmp_path), asrmod.HINGLISH_SWIFT["decode"])]
+
+
+def test_asr_hinglish_uses_small_when_swift_missing(tmp_path, monkeypatch):
+    from resona_live.processors import asr as asrmod
+
+    monkeypatch.setattr(asrmod, "HINGLISH_DIR", tmp_path / "absent")
+    calls = []
+
+    def fn(samples, sr, language=None, initial_prompt=None, model=None, decode=None):
+        calls.append((language, initial_prompt, model))
+        return "Mujhe ek kahani suna do."
+
+    asr = ASR(ThreadPoolExecutor(1), fn)
+    asr.hinglish = True
+    asyncio.run(asr._transcribe(np.zeros(MIC_SR, dtype=np.float32)))
+    assert calls == [("hi", asrmod.HINGLISH_PROMPT, "small")]
 
 
 def test_asr_hinglish_falls_back_to_english_on_other_script():
     calls = []
 
-    def fn(samples, sr, language=None, initial_prompt=None, model=None, temperature=None):
+    def fn(samples, sr, language=None, initial_prompt=None, model=None, decode=None):
         calls.append((language, model))
-        return "ॐ" if language == "hi" else "Bye."
+        return "ॐ" if model else "Bye."
 
     asr = ASR(ThreadPoolExecutor(1), fn)
     asr.hinglish = True
     assert asyncio.run(asr._transcribe(np.zeros(MIC_SR, dtype=np.float32))) == "Bye."
-    assert calls == [("hi", "small"), (None, None)]
+    assert calls[1] == (None, None)
 
 
 def test_asr_hinglish_falls_back_on_punctuation_only():
-    def fn(samples, sr, language=None, initial_prompt=None, model=None, temperature=None):
-        return "। ।" if language == "hi" else "Okay."
+    def fn(samples, sr, language=None, initial_prompt=None, model=None, decode=None):
+        return "। ।" if model else "Okay."
 
     asr = ASR(ThreadPoolExecutor(1), fn)
     asr.hinglish = True
