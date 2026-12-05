@@ -15,7 +15,7 @@ from test_processors import wait_for
 import resona_live.app as appmod
 from resona_live.app import App, noise_check, refuse_if_busy, warmup
 from resona_live.aec import AecError
-from resona_live.companions import RULES, AudioConfig, Companion
+from resona_live.companions import HINGLISH_RULES, RULES, AudioConfig, Companion
 from resona_live.frames import TTS_SR, Control, Interrupt, TurnEnd
 from resona_live.processors.mic import FRAME
 from resona_live.processors.speaker import SimSpeaker
@@ -42,7 +42,8 @@ def assistant(text):
 
 
 def persona(c):
-    return [user(f"In this conversation you are {c.name}. {c.personality} {RULES}"), assistant("Okay.")]
+    rules = f"{RULES} {HINGLISH_RULES}" if c.language == "hi-romanized" else RULES
+    return [user(f"In this conversation you are {c.name}. {c.personality} {rules}"), assistant("Okay.")]
 
 
 class Rig:

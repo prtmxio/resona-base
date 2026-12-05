@@ -247,3 +247,11 @@ def test_audio_aec_keys(tmp_path):
 def test_audio_aec_rejects_bad_values(tmp_path, line, message):
     with pytest.raises(ValueError, match=message):
         load_audio(write(tmp_path, f"[audio]\n{line}\n" + entry()))
+
+
+def test_hinglish_prompt_adds_number_rule():
+    from resona_live.companions import HINGLISH_RULES
+
+    hi = Companion("Bob", None, "hi-romanized", "Be terse.").prompt([])[0]["content"]
+    en = Companion("Ann", None, "en-us", "Be terse.").prompt([])[0]["content"]
+    assert HINGLISH_RULES in hi and HINGLISH_RULES not in en

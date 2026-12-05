@@ -20,6 +20,13 @@ RULES = (
     "Never write markdown or stage directions."
 )
 
+# the Hinglish TTS reads digits as Hindi number words, but the LLM garbles Hindi numbers past ten ("giya ek" for 11)
+HINGLISH_RULES = (
+    "Numbers: whenever you count or say a number, write it as digits, never as Hindi words, and when counting always go "
+    "all the way to the number asked. Example: 'Ek se paanch tak ginti: 1, 2, 3, 4, 5.' Example: 'Ek se bees tak ginti: "
+    "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20.'"
+)
+
 
 def cap(history: list[dict], limit: int = HISTORY_CHARS) -> list[dict]:
     view = list(history)
@@ -74,8 +81,9 @@ class Companion:
     messages: list[dict] = field(default_factory=list)
 
     def prompt(self, history: list[dict]) -> list[dict]:
+        rules = f"{RULES} {HINGLISH_RULES}" if self.language == "hi-romanized" else RULES
         persona = [
-            {"role": "user", "content": f"In this conversation you are {self.name}. {self.personality} {RULES}".strip()},
+            {"role": "user", "content": f"In this conversation you are {self.name}. {self.personality} {rules}".strip()},
             {"role": "assistant", "content": "Okay."},
         ]
         return [*persona, *cap(history)]
