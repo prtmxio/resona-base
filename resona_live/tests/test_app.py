@@ -478,7 +478,7 @@ def startup(tmp_path, monkeypatch):
     monkeypatch.setattr(appmod, "refuse_if_busy", lambda: None)
     monkeypatch.setattr(appmod, "select_audio_device", lambda: None)
     monkeypatch.setattr(appmod, "load_profile", lambda path: SimpleNamespace(ref_language="en-us" if "ann" in str(path) else "hi-romanized"))
-    return SimpleNamespace(companions=str(toml), echo_k=None, half_duplex=False, aec=False, aec_warmup=None)
+    return SimpleNamespace(companions=str(toml), echo_k=None, half_duplex=False, aec=False, aec_warmup=None, no_vad=False, speech_rms=None)
 
 
 def run_fake(args, stdin, **kw):

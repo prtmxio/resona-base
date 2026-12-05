@@ -3339,6 +3339,7 @@ source = { editable = "." }
 dependencies = [
     { name = "numpy" },
     { name = "resona-base" },
+    { name = "silero-vad" },
 ]
 
 [package.dev-dependencies]
@@ -3350,6 +3351,7 @@ dev = [
 requires-dist = [
     { name = "numpy" },
     { name = "resona-base", editable = "../resona_base" },
+    { name = "silero-vad" },
 ]
 
 [package.metadata.requires-dev]

@@ -255,3 +255,14 @@ def test_hinglish_prompt_adds_number_rule():
     hi = Companion("Bob", None, "hi-romanized", "Be terse.").prompt([])[0]["content"]
     en = Companion("Ann", None, "en-us", "Be terse.").prompt([])[0]["content"]
     assert HINGLISH_RULES in hi and HINGLISH_RULES not in en
+
+
+def test_audio_vad_keys(tmp_path):
+    f = tmp_path / "a.toml"
+    f.write_text("[audio]\nvad = false\nvad_speaking = 0.9\nspeech_rms = 0.02\n")
+    a = load_audio(f)
+    assert (a.vad, a.vad_speaking, a.speech_rms, a.vad_idle) == (False, 0.9, 0.02, 0.5)
+    for bad in ("speech_rms = 0\n", "vad_idle = 1.5\n", 'vad = "yes"\n'):
+        f.write_text("[audio]\n" + bad)
+        with pytest.raises(ValueError):
+            load_audio(f)

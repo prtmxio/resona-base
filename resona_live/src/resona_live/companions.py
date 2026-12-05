@@ -48,9 +48,13 @@ class AudioConfig:
     half_duplex: bool = False
     aec: bool = False
     aec_warmup_s: float = 3
+    vad: bool = True
+    vad_idle: float = 0.5
+    vad_speaking: float = 0.8
+    speech_rms: float = 0.01
 
 
-AUDIO_MAX = {"echo_k": 100, "echo_tail_ms": 2000, "ref_window_ms": 1000, "speaking_min_ms": 5000, "aec_warmup_s": 30}
+AUDIO_MAX = {"echo_k": 100, "echo_tail_ms": 2000, "ref_window_ms": 1000, "speaking_min_ms": 5000, "aec_warmup_s": 30, "vad_idle": 1, "vad_speaking": 1, "speech_rms": 1}
 
 
 def load_audio(path) -> AudioConfig:
@@ -62,13 +66,13 @@ def load_audio(path) -> AudioConfig:
     if unknown:
         raise ValueError(f"{path}: unknown [audio] keys {unknown}")
     for key, value in table.items():
-        if key in ("smooth", "half_duplex", "aec"):
+        if key in ("smooth", "half_duplex", "aec", "vad"):
             if not isinstance(value, bool):
                 raise ValueError(f"{path}: audio.{key} must be true or false")
         elif isinstance(value, bool) or not isinstance(value, (int, float)):
             raise ValueError(f"{path}: audio.{key} must be a number")
-        elif not 0 <= value <= AUDIO_MAX[key] or (key == "echo_k" and value == 0):
-            raise ValueError(f"{path}: audio.{key} = {value} outside {'(0' if key == 'echo_k' else '[0'}, {AUDIO_MAX[key]}]")
+        elif not 0 <= value <= AUDIO_MAX[key] or (key in ("echo_k", "speech_rms") and value == 0):
+            raise ValueError(f"{path}: audio.{key} = {value} outside {'(0' if key in ('echo_k', 'speech_rms') else '[0'}, {AUDIO_MAX[key]}]")
     return AudioConfig(**table)
 
 

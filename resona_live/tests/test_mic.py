@@ -9,12 +9,12 @@ LOUD = 0.3 * np.ones(FRAME, dtype=np.float32)
 QUIET = np.zeros(FRAME, dtype=np.float32)
 
 
-def drive(blocks, gate_set=True):
+def drive(blocks, gate_set=True, **kw):
     events = []
     gate = asyncio.Event()
     if gate_set:
         gate.set()
-    src = MicSource(gate)
+    src = MicSource(gate, **kw)
     src.broadcast = events.append
 
     async def push(frame):
@@ -143,3 +143,34 @@ def test_floor_fires_again_after_gate_is_recleared():
     assert [f[2] for f in src.fires] == [True, True] and src.turn == 2
     assert [p.turn for p in pushed if isinstance(p, AudioIn)] == [1, 2]
     assert src.gate.is_set()
+
+
+class FixedVad:
+    def __init__(self, prob):
+        self.prob = prob
+
+    def push(self, block):
+        return self.prob
+
+
+def test_loud_non_speech_does_not_fire_with_vad():
+    src, events = drive([LOUD] * 30, vad=FixedVad(0.1))
+    assert events == []
+
+
+def test_loud_speech_fires_with_vad():
+    src, events = drive([LOUD] * 12, vad=FixedVad(0.9))
+    assert len(events) == 1 and isinstance(events[0], AudioIn)
+
+
+def test_quiet_speech_still_fails_the_loudness_floor():
+    src, events = drive([0.002 * np.ones(FRAME, dtype=np.float32)] * 30, vad=FixedVad(0.99))
+    assert events == []
+
+
+def test_speaking_uses_the_stricter_vad_threshold():
+    src = MicSource(asyncio.Event(), vad=FixedVad(0.6), vad_idle=0.5, vad_speaking=0.8)
+    assert src.thr_p == 0.5
+    src.level = type("L", (), {"speaking": lambda self, adc: True, "ref": lambda self, a, b: 0.0})()
+    src._echo_state(0.0)
+    assert src.thr_p == 0.8

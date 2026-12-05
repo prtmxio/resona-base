@@ -27,6 +27,7 @@ from resona_live.processors.mic import FRAME, MIN_FRAMES, SPEECH_RMS, MicSource
 from resona_live.processors.speaker import Speaker
 from resona_live.processors.tts import TTS, load_profile
 from resona_live.processors.turn import Turn, rms
+from resona_live.processors.vad import FrameVad
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_COMPANIONS = ROOT / "companions.toml"
@@ -54,6 +55,8 @@ class App:
         self.mic = MicSource(
             self.gate, device=device, level=self.spk.level, echo_k=audio.echo_k, half_duplex=audio.half_duplex,
             smooth=audio.smooth, speaking_min_frames=max(MIN_FRAMES, min_frames), ref_window_s=audio.ref_window_ms / 1000,
+            vad=FrameVad() if audio.vad and live_mic else None, vad_idle=audio.vad_idle, vad_speaking=audio.vad_speaking,
+            speech_rms=audio.speech_rms,
         )
         self.turn = Turn(pools["turn"], fns.get("turn"), gate=self.gate)
         self.asr = ASR(pools["asr"], fns.get("asr"), retry_prompt=None if "asr" in fns else RETRY_PROMPT)
@@ -216,16 +219,16 @@ def _record(device) -> np.ndarray | None:
     return rec[:, 0]  # (MIC_SR, 1) -> (MIC_SR,)
 
 
-def noise_check(device, record=_record) -> None:
+def noise_check(device, record=_record, threshold: float = SPEECH_RMS) -> None:
     samples = record(device)
     if samples is None:
         return
     frames = samples[: len(samples) // FRAME * FRAME].reshape(-1, FRAME)  # (N,) -> (N // FRAME, FRAME)
     loudest = max(rms(f) for f in frames)
-    if loudest * 10 ** (NOISE_MARGIN_DB / 20) >= SPEECH_RMS:
+    if loudest * 10 ** (NOISE_MARGIN_DB / 20) >= threshold:
         print(
             f"warning: room noise peaks at rms {loudest:.4f}, within {NOISE_MARGIN_DB} dB of the "
-            f"speech threshold {SPEECH_RMS}; the mic may trigger on noise",
+            f"speech threshold {threshold}; the mic may trigger on noise",
             file=sys.stderr,
         )
 
@@ -361,6 +364,10 @@ def _run(args, fns=None, speaker=None, live_mic=True, stdin=None, aec_session=No
         audio = dataclasses.replace(audio, echo_k=args.echo_k)
     if args.half_duplex:
         audio = dataclasses.replace(audio, half_duplex=True)
+    if args.no_vad:
+        audio = dataclasses.replace(audio, vad=False)
+    if args.speech_rms is not None:
+        audio = dataclasses.replace(audio, speech_rms=args.speech_rms)
     if args.aec:
         audio = dataclasses.replace(audio, aec=True)
     if args.aec_warmup is not None:
@@ -375,7 +382,7 @@ def _run(args, fns=None, speaker=None, live_mic=True, stdin=None, aec_session=No
     try:
         device = select_audio_device()
         if live_mic:
-            noise_check(device)
+            noise_check(device, threshold=audio.speech_rms)
         app = App(companions, fns=fns, device=device, speaker=speaker, live_mic=live_mic, audio=audio)
         app.debug = getattr(args, "debug", False)
         asyncio.run(_session(app, stdin or sys.stdin, live_mic))
@@ -424,6 +431,8 @@ def main(argv=None) -> None:
     parser.add_argument("--half-duplex", action="store_true", help="ignore the mic while the reply plays (no barge-in)")
     parser.add_argument("--aec", action="store_true", help="load PipeWire/Pulse module-echo-cancel (webrtc) for the session; overrides [audio] aec")
     parser.add_argument("--aec-warmup", type=_non_negative, help="seconds of warm-up audio played before ready so the canceller adapts (0 = off)")
+    parser.add_argument("--no-vad", action="store_true", help="detect speech by loudness only (no Silero VAD)")
+    parser.add_argument("--speech-rms", type=_positive, help="loudness floor for speech; overrides [audio] speech_rms")
     parser.add_argument("--debug", action="store_true", help="print interrupts, heard counts and TTS redraws/drops")
     args = parser.parse_args(argv)
     # SIGINT is handled by asyncio.run (KeyboardInterrupt); SIGTERM must also unwind through _run's finally so the aec module is unloaded
