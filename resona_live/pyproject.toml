@@ -8,6 +8,7 @@ dependencies = [
     "resona-base",
     "numpy",
     "silero-vad",
+    "resemblyzer",
 ]
 
 [build-system]

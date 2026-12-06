@@ -478,7 +478,7 @@ def startup(tmp_path, monkeypatch):
     monkeypatch.setattr(appmod, "refuse_if_busy", lambda: None)
     monkeypatch.setattr(appmod, "select_audio_device", lambda: None)
     monkeypatch.setattr(appmod, "load_profile", lambda path: SimpleNamespace(ref_language="en-us" if "ann" in str(path) else "hi-romanized"))
-    return SimpleNamespace(companions=str(toml), echo_k=None, half_duplex=False, aec=False, aec_warmup=None, no_vad=False, speech_rms=None)
+    return SimpleNamespace(companions=str(toml), echo_k=None, half_duplex=False, aec=False, aec_warmup=None, no_vad=False, no_verify=False, speech_rms=None)
 
 
 def run_fake(args, stdin, **kw):
@@ -863,3 +863,18 @@ def test_debug_traces_interrupt_heard_and_tts_log_and_saves_turn_clips(capsys, m
     assert "interrupt turn 3" in out and "heard 1 sentence(s) of reply 2" in out and "tts dropped a sentence" in out
     assert "clip turn 4: 0.5 s rms 0.100" in out and (tmp_path / "clips" / "turn004.wav").is_file()
     assert "sentence_end" not in out and len(got) == 4
+
+
+def test_voice_check_is_off_without_a_print_or_with_no_verify(tmp_path, monkeypatch, capsys):
+    from resona_live import app as appmod
+
+    monkeypatch.setattr(appmod, "VOICE_FILE", tmp_path / "missing.npz")
+    assert appmod._voice(AudioConfig()) is None
+    present = tmp_path / "v.npz"
+    present.write_bytes(b"")
+    monkeypatch.setattr(appmod, "VOICE_FILE", present)
+    monkeypatch.setattr(appmod.VoiceId, "load", staticmethod(lambda *a, **k: "voice"))
+    assert appmod._voice(AudioConfig(verify=False)) is None
+    assert appmod._voice(AudioConfig()) == "voice"
+    assert "voice check: on (v.npz)" in capsys.readouterr().out
+    assert App(companions(), fns=fake_fns([]), speaker=SimSpeaker, live_mic=False).mic.voice is None

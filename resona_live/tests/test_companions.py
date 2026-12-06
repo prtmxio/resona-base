@@ -259,10 +259,11 @@ def test_hinglish_prompt_adds_number_rule():
 
 def test_audio_vad_keys(tmp_path):
     f = tmp_path / "a.toml"
-    f.write_text("[audio]\nvad = false\nvad_speaking = 0.9\nspeech_rms = 0.02\n")
+    f.write_text("[audio]\nvad = false\nvad_speaking = 0.9\nspeech_rms = 0.02\nverify = false\nverify_idle = 0.5\n")
     a = load_audio(f)
     assert (a.vad, a.vad_speaking, a.speech_rms, a.vad_idle) == (False, 0.9, 0.02, 0.5)
-    for bad in ("speech_rms = 0\n", "vad_idle = 1.5\n", 'vad = "yes"\n'):
+    assert (a.verify, a.verify_idle, a.verify_speaking) == (False, 0.5, 0.60)
+    for bad in ("speech_rms = 0\n", "vad_idle = 1.5\n", 'vad = "yes"\n', "verify_speaking = 2\n"):
         f.write_text("[audio]\n" + bad)
         with pytest.raises(ValueError):
             load_audio(f)

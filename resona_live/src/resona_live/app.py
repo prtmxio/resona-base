@@ -28,6 +28,7 @@ from resona_live.processors.speaker import Speaker
 from resona_live.processors.tts import TTS, load_profile
 from resona_live.processors.turn import Turn, rms
 from resona_live.processors.vad import FrameVad
+from resona_live.processors.voiceid import VOICE_FILE, VoiceId
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_COMPANIONS = ROOT / "companions.toml"
@@ -37,6 +38,14 @@ WARMUP_TIMEOUT_S = 180
 AEC_DRAIN_SLACK_S = 10
 READY_TIMEOUT_S = 10
 NOISE_MARGIN_DB = 10
+
+
+def _voice(audio):
+    # the voice check turns on by itself once a voice print exists; --no-verify or [audio] verify = false switches it off
+    if not audio.verify or not VOICE_FILE.is_file():
+        return None
+    print(f"voice check: on ({VOICE_FILE.name})", flush=True)
+    return VoiceId.load()
 
 
 class App:
@@ -56,7 +65,8 @@ class App:
             self.gate, device=device, level=self.spk.level, echo_k=audio.echo_k, half_duplex=audio.half_duplex,
             smooth=audio.smooth, speaking_min_frames=max(MIN_FRAMES, min_frames), ref_window_s=audio.ref_window_ms / 1000,
             vad=FrameVad() if audio.vad and live_mic else None, vad_idle=audio.vad_idle, vad_speaking=audio.vad_speaking,
-            speech_rms=audio.speech_rms,
+            speech_rms=audio.speech_rms, voice=_voice(audio) if live_mic else None,
+            verify_idle=audio.verify_idle, verify_speaking=audio.verify_speaking,
         )
         self.turn = Turn(pools["turn"], fns.get("turn"), gate=self.gate)
         self.asr = ASR(pools["asr"], fns.get("asr"), retry_prompt=None if "asr" in fns else RETRY_PROMPT)
@@ -161,6 +171,8 @@ async def warmup(app: App) -> None:
         ("asr", app.asr.pool, lambda: app.asr.fn(zeros, MIC_SR, None)),
         ("llm", app.llm.pool, llm),
     ]
+    if app.mic.voice is not None:
+        steps.append(("voice", app.asr.pool, lambda: app.mic.voice.score(zeros)))
     if any(c.language == "hi-romanized" for c in app.companions) and app.asr.default_fn:
         steps.append(("asr hinglish", app.asr.pool, lambda: hinglish_call(app.asr.fn, zeros)))
     first_per_language: dict[str, object] = {}
@@ -364,6 +376,8 @@ def _run(args, fns=None, speaker=None, live_mic=True, stdin=None, aec_session=No
         audio = dataclasses.replace(audio, echo_k=args.echo_k)
     if args.half_duplex:
         audio = dataclasses.replace(audio, half_duplex=True)
+    if args.no_verify:
+        audio = dataclasses.replace(audio, verify=False)
     if args.no_vad:
         audio = dataclasses.replace(audio, vad=False)
     if args.speech_rms is not None:
@@ -432,6 +446,7 @@ def main(argv=None) -> None:
     parser.add_argument("--aec", action="store_true", help="load PipeWire/Pulse module-echo-cancel (webrtc) for the session; overrides [audio] aec")
     parser.add_argument("--aec-warmup", type=_non_negative, help="seconds of warm-up audio played before ready so the canceller adapts (0 = off)")
     parser.add_argument("--no-vad", action="store_true", help="detect speech by loudness only (no Silero VAD)")
+    parser.add_argument("--no-verify", action="store_true", help="ignore an enrolled voice print: any speech can start a turn")
     parser.add_argument("--speech-rms", type=_positive, help="loudness floor for speech; overrides [audio] speech_rms")
     parser.add_argument("--debug", action="store_true", help="print interrupts, heard counts and TTS redraws/drops")
     args = parser.parse_args(argv)

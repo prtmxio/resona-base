@@ -25,8 +25,8 @@ def load(path: Path) -> np.ndarray:
         return np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(np.float32) / 32768  # (n,)
 
 
-def fires(audio: np.ndarray, vad, speech_rms: float) -> list[float]:
-    src = MicSource(asyncio.Event(), vad=vad, speech_rms=speech_rms)
+def fires(audio: np.ndarray, vad, speech_rms: float, voice=None) -> list[float]:
+    src = MicSource(asyncio.Event(), vad=vad, speech_rms=speech_rms, voice=voice)
     out, in_turn, quiet = [], False, 0
     for i in range(0, len(audio) - FRAME + 1, FRAME):
         block = audio[i : i + FRAME]
@@ -44,6 +44,54 @@ def fires(audio: np.ndarray, vad, speech_rms: float) -> list[float]:
     return out
 
 
+class CountingQueue(asyncio.Queue):
+    consumed = 0
+
+    async def get(self):
+        item = await super().get()
+        self.consumed += 1
+        return item
+
+
+async def accept_frame(audio: np.ndarray, vad, voice, speech_rms: float, **kw) -> int | None:
+    """Drive MicSource.listen on the clip; return the frame index at which a turn was accepted, or None."""
+    gate = asyncio.Event()
+    gate.set()
+    src = MicSource(gate, vad=vad, speech_rms=speech_rms, voice=voice, **kw)
+    src.frames = CountingQueue()
+    accepted = asyncio.Event()
+
+    at = []
+
+    async def push(frame):
+        at.append(src.frames.consumed)
+        accepted.set()
+
+    src.push = push
+    src.broadcast = lambda f: None
+    for i in range(0, len(audio) - FRAME + 1, FRAME):
+        src.frames.put_nowait((audio[i : i + FRAME], i / 16000))
+    task = asyncio.create_task(src.listen())
+    while not src.frames.empty() and not accepted.is_set():
+        await asyncio.sleep(0)
+    await asyncio.sleep(0.01)
+    task.cancel()
+    return at[0] if at else None
+
+
+def voice_report(name: str, files, voice, vad_on: bool, speech_rms: float) -> None:
+    pad = np.zeros(16000, np.float32)
+    hits, delays = 0, []
+    for p in files:
+        a = np.concatenate([pad, load(p), pad])
+        frame = asyncio.run(accept_frame(a, FrameVad() if vad_on else None, voice, speech_rms))
+        if frame is not None:
+            hits += 1
+            delays.append(frame * FRAME / 16000 - 1.0)  # seconds after the clip starts
+    med = f", median accept {np.median(delays):.2f} s after clip start" if delays else ""
+    print(f"{name}: accepted {hits}/{len(files)}{med}")
+
+
 def paths(items):
     for item in items:
         p = Path(item)
@@ -55,7 +103,16 @@ def main() -> None:
     ap.add_argument("--clips", nargs="*", default=[])
     ap.add_argument("--room", nargs="*", default=[])
     ap.add_argument("--speech-rms", type=float, default=SPEECH_RMS)
+    ap.add_argument("--voice", help="voice print .npz: replay --clips and --others through the voice check")
+    ap.add_argument("--others", nargs="*", default=[], help="clips of other speakers, expected to be rejected")
     args = ap.parse_args()
+    if args.voice:
+        from resona_live.processors.voiceid import VoiceId
+
+        voice = VoiceId.load(args.voice)
+        voice_report("your clips", list(paths(args.clips)), voice, True, args.speech_rms)
+        voice_report("other voices", list(paths(args.others)), voice, True, args.speech_rms)
+        return
     modes = {"energy": lambda: None, "vad+rms": FrameVad}
     pad = np.zeros(16000, np.float32)
     for name, make in modes.items():

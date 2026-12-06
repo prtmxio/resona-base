@@ -52,9 +52,12 @@ class AudioConfig:
     vad_idle: float = 0.5
     vad_speaking: float = 0.8
     speech_rms: float = 0.01
+    verify: bool = True
+    verify_idle: float = 0.57
+    verify_speaking: float = 0.60
 
 
-AUDIO_MAX = {"echo_k": 100, "echo_tail_ms": 2000, "ref_window_ms": 1000, "speaking_min_ms": 5000, "aec_warmup_s": 30, "vad_idle": 1, "vad_speaking": 1, "speech_rms": 1}
+AUDIO_MAX = {"echo_k": 100, "echo_tail_ms": 2000, "ref_window_ms": 1000, "speaking_min_ms": 5000, "aec_warmup_s": 30, "vad_idle": 1, "vad_speaking": 1, "speech_rms": 1, "verify_idle": 1, "verify_speaking": 1}
 
 
 def load_audio(path) -> AudioConfig:
@@ -66,7 +69,7 @@ def load_audio(path) -> AudioConfig:
     if unknown:
         raise ValueError(f"{path}: unknown [audio] keys {unknown}")
     for key, value in table.items():
-        if key in ("smooth", "half_duplex", "aec", "vad"):
+        if key in ("smooth", "half_duplex", "aec", "vad", "verify"):
             if not isinstance(value, bool):
                 raise ValueError(f"{path}: audio.{key} must be true or false")
         elif isinstance(value, bool) or not isinstance(value, (int, float)):

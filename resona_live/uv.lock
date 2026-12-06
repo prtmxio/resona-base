@@ -3338,6 +3338,7 @@ version = "0.0.1"
 source = { editable = "." }
 dependencies = [
     { name = "numpy" },
+    { name = "resemblyzer" },
     { name = "resona-base" },
     { name = "silero-vad" },
 ]
@@ -3350,6 +3351,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "numpy" },
+    { name = "resemblyzer" },
     { name = "resona-base", editable = "../resona_base" },
     { name = "silero-vad" },
 ]

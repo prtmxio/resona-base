@@ -174,3 +174,81 @@ def test_speaking_uses_the_stricter_vad_threshold():
     src.level = type("L", (), {"speaking": lambda self, adc: True, "ref": lambda self, a, b: 0.0})()
     src._echo_state(0.0)
     assert src.thr_p == 0.8
+
+
+class Voice:
+    def __init__(self, *scores):
+        self.scores, self.calls = list(scores), []
+
+    def score(self, audio):
+        self.calls.append(len(audio))
+        return self.scores.pop(0) if len(self.scores) > 1 else self.scores[0]
+
+
+def test_matching_voice_is_accepted_at_the_first_checkpoint_with_all_held_audio():
+    voice = Voice(0.9)
+    src, events = drive([QUIET] * 5 + [LOUD] * 30 + [QUIET] * 14, vad=FixedVad(0.9), voice=voice)
+    audio = [e for e in events if isinstance(e, AudioIn)]
+    assert voice.calls[0] >= 8000 and src.checks == [(0.9, True)]
+    assert len(audio) >= 1 and audio[0].turn == 1
+    assert audio[0].samples.shape[0] >= 20 * FRAME  # the held frames, not just the 20-frame pre-roll
+
+
+def test_other_voice_is_rejected_and_does_not_refire_while_the_burst_continues():
+    voice = Voice(0.1)
+    src, events = drive([LOUD] * 80, vad=FixedVad(0.9), voice=voice)
+    assert events == [] and src.fires == [] and src.checks == [(0.1, False)] and len(voice.calls) == 3
+
+
+def test_next_burst_after_a_rejected_one_is_checked_again():
+    voice = Voice(0.1, 0.1, 0.1, 0.9)
+    src, events = drive([LOUD] * 45 + [QUIET] * 14 + [LOUD] * 45 + [QUIET] * 14, vad=FixedVad(0.9), voice=voice)
+    assert [ok for _, ok in src.checks] == [False, True]
+    assert any(isinstance(e, AudioIn) for e in events)
+
+
+def test_short_burst_is_scored_when_it_ends():
+    ok, _ = drive([LOUD] * 13 + [QUIET] * 14, vad=FixedVad(0.9), voice=Voice(0.9))
+    no, ev = drive([LOUD] * 13 + [QUIET] * 14, vad=FixedVad(0.9), voice=Voice(0.1))
+    assert ok.checks == [(0.9, True)] and no.checks == [(0.1, False)] and ev == []
+
+
+def test_stricter_voice_threshold_while_the_assistant_speaks():
+    level = type("L", (), {"speaking": lambda self, adc: True, "ref": lambda self, a, b: 0.0})()
+    src, _ = drive([LOUD] * 40, vad=FixedVad(0.99), voice=Voice(0.60), level=level, verify_idle=0.58, verify_speaking=0.62)
+    assert src.checks and not any(ok for _, ok in src.checks)
+    src, _ = drive([LOUD] * 40, vad=FixedVad(0.99), voice=Voice(0.60), verify_idle=0.58, verify_speaking=0.62)
+    assert src.checks[0] == (0.60, True)
+
+
+def test_rejected_burst_stays_rejected_through_a_short_pause():
+    voice = Voice(0.1)
+    # 45 loud frames get rejected; a 6-frame pause (shorter than END_GAP_FRAMES) must not start a new hold
+    src, events = drive([LOUD] * 45 + [QUIET] * 6 + [LOUD] * 45, vad=FixedVad(0.9), voice=voice)
+    assert events == [] and src.checks == [(0.1, False)] and len(voice.calls) == 3
+
+
+def test_half_duplex_playback_drops_a_hold_in_progress():
+    level = type("L", (), {"speaking": lambda self, adc: adc >= 20, "ref": lambda self, a, b: 0.0})()
+    src, events = drive([LOUD] * 40, vad=FixedVad(0.99), voice=Voice(0.1), level=level, half_duplex=True)
+    assert src.hold is None and src.hold_voiced == [] and events == []
+
+
+def test_a_failing_voice_model_lets_speech_through(capsys):
+    class Broken:
+        def score(self, audio):
+            raise RuntimeError("boom")
+
+    src, events = drive([LOUD] * 30 + [QUIET] * 14, vad=FixedVad(0.9), voice=Broken())
+    assert any(isinstance(e, AudioIn) for e in events)
+    assert "voice check failed" in capsys.readouterr().err
+
+
+def test_echo_adapted_thresholds_apply_inside_the_hold():
+    src = MicSource(asyncio.Event(), vad=FixedVad(0.7), voice=Voice(0.9), vad_speaking=0.8)
+    src.hold, src.hold_voiced, src.thr_p = [LOUD], [], 0.8
+    asyncio.run(src._verify(LOUD, True, False))
+    assert src.hold_voiced == [] and src.hold_gap == 1  # prob 0.7 < thr_p 0.8: the frame is not speech
+    src.thr_p = 0.5
+    asyncio.run(src._verify(LOUD, True, False))
+    assert len(src.hold_voiced) == 1 and src.hold_gap == 0

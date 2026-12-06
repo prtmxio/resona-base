@@ -1,4 +1,5 @@
 import asyncio
+import sys
 import time
 from collections import deque
 
@@ -18,18 +19,28 @@ PREROLL = 20
 SPEECH_RMS = 0.01
 ECHO_WINDOW_S = 0.15
 SMOOTH = 0.2
+END_GAP_FRAMES = 12  # 300 ms
+CHECKPOINTS = (8000, 12000, 16000)  # samples of voiced audio at which the burst is scored: 0.5, 0.75 and 1.0 s
 
 
 class MicSource(Processor):
     def __init__(self, gate: asyncio.Event, device=None, maxsize: int = 4, level: OutputLevel | None = None,
                  echo_k: float | None = None, half_duplex: bool = False, smooth: bool = False,
                  speaking_min_frames: int = MIN_FRAMES, ref_window_s: float = ECHO_WINDOW_S, vad=None,
-                 vad_idle: float = 0.5, vad_speaking: float = 0.8, speech_rms: float = SPEECH_RMS):
+                 vad_idle: float = 0.5, vad_speaking: float = 0.8, speech_rms: float = SPEECH_RMS, voice=None,
+                 verify_idle: float = 0.57, verify_speaking: float = 0.60):
         super().__init__(maxsize)
         self.level, self.echo_k, self.half_duplex, self.ref_window_s = level, echo_k, half_duplex, ref_window_s
         self.smooth, self.speaking_min_frames = smooth, speaking_min_frames
         self.vad, self.vad_idle, self.vad_speaking, self.speech_rms = vad, vad_idle, vad_speaking, speech_rms
         self.thr, self.thr_p, self.need, self.speaking = speech_rms, vad_idle, MIN_FRAMES, False
+        self.voice, self.verify_idle, self.verify_speaking = voice, verify_idle, verify_speaking
+        self.hold: list[np.ndarray] | None = None  # frames kept while a burst is checked against the enrolled voice
+        self.hold_voiced: list[np.ndarray] = []
+        self.rejected = False
+        self.voice_failed = False
+        self.checked = self.hold_gap = self.reject_quiet = 0
+        self.checks: list[tuple[float, bool]] = []
         self.prev_x = self.prev_r = None
         self.gate = gate
         self.device = device
@@ -83,9 +94,22 @@ class MicSource(Processor):
             self.listening, self.acc = False, []
             if self.speaking and self.half_duplex:
                 self.voiced = 0
+                self.hold, self.hold_voiced, self.rejected = None, [], False
                 continue
-            if self._voiced(block, adc):
-                await self._start(interrupt=floor)
+            fired = self._voiced(block, adc)
+            if self.hold is not None:
+                await self._verify(block, fired, floor)
+            elif self.rejected:
+                # a rejected speaker stays rejected through short pauses; only END_GAP_FRAMES of quiet clears it
+                self.reject_quiet = 0 if self._is_speech(block) else self.reject_quiet + 1
+                self.rejected = self.reject_quiet < END_GAP_FRAMES
+            elif fired:
+                if self.voice is None:
+                    await self._start(interrupt=floor)
+                else:
+                    self.hold = list(self.ring)
+                    self.hold_voiced = list(self.ring)[-self.need :]
+                    self.checked = self.hold_gap = 0
 
     def _echo_state(self, adc: float) -> None:
         self.speaking = self.level.speaking(adc)
@@ -119,7 +143,40 @@ class MicSource(Processor):
                 self.voiced = 0
         return self.voiced >= self.need
 
-    async def _start(self, interrupt: bool) -> None:
+    def _is_speech(self, block: np.ndarray) -> bool:
+        return rms(block) >= self.thr and (self.vad is None or self.vad.prob >= self.thr_p)
+
+    async def _verify(self, block: np.ndarray, fired: bool, floor: bool) -> None:
+        self.hold.append(block)
+        # a pause inside a sentence must not end the burst: only END_GAP_FRAMES without speech does
+        speech = self._is_speech(block)
+        if speech:
+            self.hold_voiced.append(block)
+        self.hold_gap = 0 if speech else self.hold_gap + 1
+        ended = self.hold_gap >= END_GAP_FRAMES
+        voiced = np.concatenate(self.hold_voiced) if self.hold_voiced else np.zeros(0, np.float32)  # k x (400,) -> (k * 400,)
+        due = len(voiced) >= CHECKPOINTS[min(self.checked, len(CHECKPOINTS) - 1)]
+        enough = len(voiced) >= CHECKPOINTS[-1]
+        if not (due or ended):
+            return
+        self.checked += 1
+        thr = self.verify_speaking if self.speaking else self.verify_idle
+        try:
+            score = self.voice.score(voiced)
+        except Exception as e:
+            # a failing voice model must not kill the mic loop or lock the user out: fail open and say so once
+            if not self.voice_failed:
+                print(f"warning: voice check failed ({type(e).__name__}); letting speech through", file=sys.stderr, flush=True)
+            self.voice_failed, score = True, 1.0
+        if score >= thr:
+            hold, self.hold, self.hold_voiced = self.hold, None, []
+            self.checks.append((score, True))
+            await self._start(interrupt=floor, preroll=np.concatenate(hold))  # all held frames -> (n * 400,)
+        elif enough or ended:
+            self.checks.append((score, False))
+            self.hold, self.hold_voiced, self.rejected, self.reject_quiet = None, [], fired, 0
+
+    async def _start(self, interrupt: bool, preroll: np.ndarray | None = None) -> None:
         self.turn += 1
         if interrupt:
             self.broadcast(Interrupt(self.turn))
@@ -127,5 +184,6 @@ class MicSource(Processor):
         self.fires.append((self.onset, time.perf_counter(), interrupt))
         self.listening = True
         self.voiced = self.gap = 0
-        preroll = np.concatenate(list(self.ring)[-max(PREROLL, self.need + 10) :])  # up to max(20, need + 10) x (400,) -> (n * 400,); (8000,) when idle
+        if preroll is None:
+            preroll = np.concatenate(list(self.ring)[-max(PREROLL, self.need + 10) :])  # up to max(20, need + 10) x (400,) -> (n * 400,); (8000,) when idle
         await self.push(AudioIn(self.turn, preroll))
