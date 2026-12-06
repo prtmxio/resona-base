@@ -211,7 +211,7 @@ Weights are kept in `models/` (gitignored). The TTS backbone defaults to
 | env var | default | purpose |
 |---|---|---|
 | `RESONA_BACKBONE_PATH` | `models/neutts-hinglish-v3-Q8_0.gguf` | TTS backbone (`models/neutts-air-Q4_0.gguf` = stock) |
-| `RESONA_ASR_PATH` | `base` | faster-whisper model name or local directory |
+| `RESONA_ASR_PATH` | `base` | faster-whisper model name or local directory (`transcribe()` also takes `model`, `initial_prompt` and `decode` per call) |
 | `RESONA_ASR_LANGUAGE` | `en` | `auto` for detection, or a language code |
 | `RESONA_ASR_INITIAL_PROMPT` | empty | vocabulary hint for names and terms |
 | `RESONA_LLM_PATH` | Llama-3.2-3B-Instruct Q4_K_M (Hugging Face) | local GGUF for `generate()` |
@@ -290,7 +290,7 @@ The real-time runtime. It uses `resona_base` only through its five functions and
 Each model is one processor with its own single-worker pool, connected by bounded queues of
 frozen frames (`AudioIn`, `TurnEnd`, `Transcript`, `LLMText`, `TTSAudio`, `Interrupt`, `Control`),
 and every frame carries a turn number so stale work is dropped. Status: L0 (runtime core),
-L1 (overlap), L2 (barge-in) and L3 (switchable companions) are done, with the open items listed under Barge-in and Companions.
+L1 (overlap), L2 (barge-in) and L3 (switchable companions) are done, with the open items listed under Barge-in and Companions. After L3 the work went into live-use quality: the pieces below (conversation behaviour, a Hinglish companion, Silero VAD, an optional voice check). The TUI is not built yet.
 
 **Latency (L1).** About 3.2 to 4.3 s from the turn-end decision to first audio (medians across
 L1 runs on recorded clips; individual turns range from about 1.6 s to 20 s). Chunked TTS was not
@@ -304,7 +304,9 @@ with dips of up to two frames tolerated, fires an `Interrupt`: the turn number i
 queue is flushed, the Speaker fades out over 10 ms, and the LLM closes its generator. History
 keeps only the sentences that were fully heard, and the interrupting speech, including a
 500 ms pre-roll, becomes the start of the next turn. The detector is plain loudness, so it
-cannot tell a cough from speech. It is built for headphones, with no echo cancellation.
+cannot tell a cough from speech. It is built for headphones, with no echo cancellation. (This section
+describes the loudness-only detector the numbers below were measured with; the default detector is
+now Silero VAD plus the loudness floor, see Speech detection and the voice check.)
 
 Measured with `scripts/run_l2.py --auto-trials 30` (real models and Speaker on the 4 GB GPU, a
 recorded clip fed in place of the mic, cuts at think time, early, mid, sentence boundary, last
@@ -366,3 +368,92 @@ reply, quit; `eval/results/l3_real_device.json`) and once more with no network i
 - Not covered: a real human conversation (tested only with recorded clips), spoken confirmation
   of a switch, and personalities were not judged by listening.
 
+### Running it live
+```bash
+cd resona_live
+UV_PROJECT_ENVIRONMENT=$PWD/../resona_base/.venv uv run --no-sync python -m resona_live.app [--aec] [--half-duplex] [--debug]
+```
+
+| flag | effect |
+|---|---|
+| `--half-duplex` | ignore the mic while a reply plays (no barge-in); the safe choice in a noisy room |
+| `--aec` | load PipeWire/Pulse `module-echo-cancel` (webrtc) for the session so the reply does not leak into the mic; `--aec-warmup S` adapts it first |
+| `--echo-k X` | echo threshold multiplier from calibration (`[audio] echo_k`) |
+| `--no-vad` | detect speech by loudness only |
+| `--speech-rms X` | loudness floor for speech (default 0.01; `[audio] speech_rms`) |
+| `--no-verify` | ignore an enrolled voice print |
+| `--debug` | print interrupts, heard-sentence counts and TTS drops; save each turn's audio to `$TMPDIR/resona_debug_clips/turnNNN.wav` with its length and level |
+
+`[audio]` keys in the companions TOML mirror these (`vad`, `vad_idle`, `vad_speaking`, `verify`, `verify_idle`,
+`verify_speaking`, and the echo keys); see `companions.example.toml`.
+
+**Pick the right microphone first.** The app records from the system default input. On the test laptop that was
+the built-in digital mic (rms 0.2 in a reading hall, so it never went quiet) while the headset mic sat idle at
+rms 0.005. Check with `pactl get-default-source` and set it with `pactl set-default-source <name>`.
+
+### Conversation behaviour
+Found and fixed while using it live. The figures in this section and the next two are small ad hoc checks on one
+speaker's session (real LLM or saved clips); only the two `eval/results/*_pilot.md` files back numbers with a saved table.
+- **Free-form instructions, no hardcoded commands.** The persona carries a short rule block (`RULES` in
+  `companions.py`): long requests (a recipe, a story, counting) are answered in full, a changed request replaces
+  the old one, "stop" or "forget it" gets a few words.
+- **Interrupted replies.** A reply the user did not hear is stored as a bare `(cut off)` turn instead of merging the
+  next user message into the previous one. Merged fragments made the model answer the oldest topic; in a
+  four-scenario check on the real LLM, the "pause" and "count-loop" scenarios went from 0 of 3 to 3 of 3 correct
+  answers with separate turns (`LLM` heard handler).
+- **TTS.** Sentences longer than 240 characters are cut on words so the backbone can speak them, and leading and
+  trailing silence is trimmed. About 6 to 9% of draws are still bad (it varies by voice); `--debug` logs dropped ones.
+- **ASR.** Short clips under 2 s that already contain speech are re-run once with a command-word prompt
+  ("Stop. Wait. Hold on. No."), because a lone "stop" was misheard about half the time.
+
+### Hinglish companion (beta)
+A companion with `language = "hi-romanized"` speaks and listens in code-mixed Hinglish; English companions are unchanged.
+- **LLM.** `resona_base.generate` stays English-only; the persona tells the model to answer in romanized
+  Hinglish whatever the user speaks (see `companions.example.toml`). On six English prompts, 5 of 6 replies were
+  Hinglish and none used Devanagari. Hinglish companions also get a built-in rule to write numbers as digits, because
+  the model garbles Hindi number words past ten and the Hinglish TTS reads digits as Hindi (counting prompts 0 of 8 to
+  9 of 10).
+- **ASR.** When the active companion is Hinglish, the app uses a Hindi-to-romanized Whisper checkpoint
+  (`Oriserve/Whisper-Hindi2Hinglish-Swift`, converted to CTranslate2 int8) with loop guards. Convert it once, with
+  network access, from `resona_base`:
+  ```bash
+  .venv/bin/ct2-transformers-converter --model Oriserve/Whisper-Hindi2Hinglish-Swift \
+      --output_dir models/asr_ct2/hinglish-Swift --quantization int8 --copy_files tokenizer.json preprocessor_config.json
+  ```
+  `RESONA_HINGLISH_ASR_PATH` overrides the location. If it is missing the app falls back to Whisper `small` forced to
+  Hindi with a Hinglish prompt (needs the `small` weights). Output in another script, or only punctuation, falls back to
+  the English pass.
+- **Measured** on 20 read sentences of one speaker (111 words; word error against the written text,
+  headset mic): base forced to English 1.36, small + Hindi 0.68, Swift 0.50 (median 0.39 s per clip on CPU). A larger
+  Oriserve checkpoint (Apex, turbo-sized) reached 0.40 but produced `nan` tokens on several clips and took about 4 s.
+  Word error of 0.5 means about half the words are still wrong. The LLM often copes, but answers to half-heard
+  questions can be off.
+- **Voice.** Use a voice profile that works in `hi-romanized`: one Hindi-reference enrollment produced audio for only 1
+  of 6 test sentences, while three English-reference profiles produced 6 of 6 in `hi-romanized`.
+
+### Speech detection and the voice check
+- **Silero VAD (default).** `MicSource` counts a frame as speech when Silero's probability is at least 0.5 (0.8 while the
+  assistant is speaking) and the loudness is above the floor. The floor stays because Silero ignores level, so a quiet talker
+  across the room would otherwise count. In a local, unsaved check, a 7.5-minute recording of a room with a median rms of 0.018 (above the old
+  0.01 threshold), the old detector treated 97% of frames as speech and never released; the VAD fired on 0 frames.
+  On 20 clips of one speaker, loudness-only fired on 20 of 20 and VAD plus loudness on 19 of 20 (the miss is a take Silero
+  scores as non-speech). The `run_l2` barge-in trials were **not** re-run with the VAD, and the VAD cannot reject other people's
+  speech.
+- **Voice check (optional, off until you enroll).** `python scripts/enroll_voice.py --record 12` (or `--wav`) stores a voice
+  print under `resona_live/data/private/` (gitignored). While it exists, a burst of speech is held until up to 1 s of voiced audio
+  matches that print, scored at 0.5, 0.75 and 1.0 s (Resemblyzer on CPU, 12 ms per score); it then starts the turn, or the barge-in, with the held audio
+  included. Cosine thresholds are 0.57 idle and 0.60 while the assistant speaks. One-speaker pilot
+  (`eval/results/voice_check_pilot.md`): the enrolled speaker's held-out clips 15 of 15 accepted, 80 clips of four
+  synthetic other voices 0 of 80, a clone of the speaker's own voice 2 of 28. Trade-off: acceptance came a median 1.4 s after the clip started, so barge-in is much slower than the 425 ms
+  median measured above without the check. Not measured: real strangers, other days or
+  microphones, whispered speech, continuous speech from someone else, and very short words, which will likely be rejected.
+- Tools: `scripts/replay_detector.py` replays recordings through the detector (energy vs VAD, or `--voice` with `--clips` and
+  `--others`); `scripts/enroll_voice.py` enrolls.
+
+### Known limits (live use)
+- Recognition of spoken Hinglish is the weak link (above); a larger model or fine-tuning on labelled Hinglish speech is untried.
+- The small LLM (Gemma e2b) gives uneven answers and odd Hindi grammar.
+- With a 4 GB GPU shared by the LLM and TTS, ASR runs on the CPU; a bigger LLM does not fit.
+- Barge-in in noisy rooms: the VAD stops noise from triggering, the voice check handles other voices at the cost of latency;
+  `--half-duplex` avoids the problem entirely.
+- Live double-talk quality with `--aec` and the voice check has not been judged by ear.
